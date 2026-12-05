@@ -451,6 +451,100 @@
 .controls-toggle,
 .mute-quick { display: none; }
 
+/* ---- Quiet / Noisy room switch ----------------------------------------------- */
+
+.roommode {
+  display: flex;
+  width: max-content;
+  gap: 2px;
+  margin: 18px auto 0;
+  padding: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--c-ink) 8%, transparent);
+}
+.roommode button {
+  padding: 0.45rem 0.95rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--c-ink);
+  font: 500 0.72rem/1 var(--c-sans);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: background 0.2s var(--ease), color 0.2s var(--ease);
+}
+.roommode button[aria-checked='true'] { background: var(--c-ink); color: var(--c-ivory); }
+.roommode button:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+.roommode__hint { margin: 6px 0 0; font-size: 0.72rem; opacity: 0.7; }
+.micpanel .roommode { margin: 2px 0 0; justify-self: start; }
+.micpanel .roommode__hint { margin-top: -4px; }
+
+/* ---- mic check ------------------------------------------------------------ */
+
+/* Three bars by the self-view that move with the shopper's mic level. */
+.selfview__meter {
+  position: absolute;
+  right: calc(20px + clamp(110px, 16vw, 200px) - 30px);
+  bottom: 28px;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+  padding: 3px 4px;
+  border-radius: 4px;
+  background: rgba(20, 17, 15, 0.55);
+  pointer-events: none;
+}
+.selfview__meter i {
+  width: 3px;
+  height: calc(3px + var(--mic-level, 0) * 11px);
+  border-radius: 1px;
+  background: #7fd18b;
+  transition: height 0.08s linear;
+}
+.selfview__meter i:nth-child(2) { height: calc(3px + min(1, var(--mic-level, 0) * 1.6) * 11px); }
+.selfview__meter i:nth-child(3) { height: calc(3px + min(1, var(--mic-level, 0) * 0.7) * 11px); }
+.mic-unheard .selfview__meter i { background: var(--c-accent); }
+.mic-muted .selfview__meter,
+.camera-off .selfview__meter,
+.has-products .selfview__meter { display: none; }
+
+.micpanel {
+  position: absolute;
+  left: 50%;
+  bottom: 96px;
+  z-index: 5;
+  display: grid;
+  gap: 10px;
+  width: min(360px, calc(100vw - 32px));
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: rgba(250, 247, 242, 0.97);
+  box-shadow: 0 8px 30px rgba(26, 23, 20, 0.22);
+  color: var(--c-ink);
+  font: 400 0.8rem/1.4 var(--c-sans);
+  transform: translateX(-50%);
+  pointer-events: auto;
+}
+.micpanel[hidden] { display: none; }
+.micpanel__msg { margin: 0; }
+.micpanel__pick { display: grid; gap: 4px; font-weight: 500; font-size: 0.72rem; letter-spacing: 0.04em; }
+.micpanel__select { width: 100%; padding: 0.4rem; font: inherit; font-weight: 400; letter-spacing: 0; }
+.micpanel__meter { display: block; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--c-ink) 12%, transparent); overflow: hidden; }
+.micpanel__meter span { display: block; height: 100%; width: calc(var(--mic-level, 0) * 100%); background: #3f9b4f; transition: width 0.08s linear; }
+.micpanel__close {
+  justify-self: end;
+  padding: 0.45rem 0.9rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--c-ink);
+  color: var(--c-ivory);
+  font: 500 0.74rem/1 var(--c-sans);
+  cursor: pointer;
+}
+.has-products .micpanel { left: auto; right: 20px; bottom: calc(20px + var(--card-w) * 0.75 + 68px); transform: none; }
+
 /* ---- phones ---------------------------------------------------------------- */
 
 @media (max-width: 640px) {

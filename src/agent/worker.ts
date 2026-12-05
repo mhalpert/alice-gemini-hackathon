@@ -25,6 +25,14 @@ import {
   resolveTavusConfig,
 } from './config.ts';
 import {
+  createRoomModeSwitcher,
+  parseShopperRoomMode,
+  ROOM_MODE_ATTRIBUTE,
+  voiceSettingsForRoom,
+  type RealtimeSessionLike,
+  type RoomModeSwitcher,
+} from './roommode.ts';
+import {
   AppContextSender,
   type CameraStatusValue,
   hasActiveCameraTrack,
@@ -83,6 +91,11 @@ export function attachCameraStatusWatcher(params: {
     participant: Participant,
   ) => {
     if (participant.identity !== shopper.identity) return;
+    // The call page reports which mic it uses and whether it hears speech (see call.js mic check).
+    const micKeys = ['mic', 'mic_processing', 'mic_heard'].filter((k) => k in changedAttributes);
+    if (micKeys.length > 0) {
+      logFn(roomName, 'shopper_mic', Object.fromEntries(micKeys.map((k) => [k, changedAttributes[k]])));
+    }
     if (!('camera' in changedAttributes)) return;
     const next = normalizeCameraAttr(changedAttributes.camera) ?? 'off';
     emitIfChanged(next, 'attribute');
@@ -858,8 +871,12 @@ export default defineAgent({
     });
 
     let cleanupCameraWatcher: (() => void) | undefined;
+    let roomModeSwitcher: RoomModeSwitcher | undefined;
+    let stopRoomModeWatch: (() => void) | undefined;
     ctx.addShutdownCallback(async () => {
       endCallCleanup.cleanup();
+      roomModeSwitcher?.dispose();
+      stopRoomModeWatch?.();
       toolAbort.abort();
       resultNudger.dispose();
       revealSequencer.dispose();
@@ -903,12 +920,20 @@ export default defineAgent({
     });
     activeTavusAvatar = tavusAvatar;
 
+    // The call page's Quiet / Noisy switch, if the shopper picked one, overrides the server
+    // default for this call. The model's options are copied into the Gemini session at start.
+    const roomVoice = voiceSettingsForRoom(config, parseShopperRoomMode(shopper.attributes?.[ROOM_MODE_ATTRIBUTE]));
+    (model as unknown as { _options: { realtimeInputConfig?: Record<string, unknown> } })._options.realtimeInputConfig = {
+      ...modelOptions.realtimeInputConfig,
+      automaticActivityDetection: buildAutomaticActivityDetection(roomVoice.vad) as never,
+    };
+
     await startSessionWithNoiseCancel({
       roomName,
       session,
       agent,
       room: ctx.room,
-      requestedMode: config.noiseCancel,
+      requestedMode: roomVoice.noiseCancel,
       outputOptions: tavusAvatar.roomOutputOptions,
     });
     sessionStarted = true;
@@ -931,14 +956,33 @@ export default defineAgent({
     }
 
     calllog(roomName, 'vad_config', {
-      room: config.vad.room,
-      start: config.vad.startOfSpeechSensitivity,
-      end: config.vad.endOfSpeechSensitivity,
-      silence_ms: config.vad.silenceDurationMs,
-      ...(config.vad.prefixPaddingMs !== undefined
-        ? { prefix_ms: config.vad.prefixPaddingMs }
+      room: roomVoice.vad.room,
+      chosen_by: roomVoice.chosenBy,
+      noise_cancel: roomVoice.noiseCancel,
+      start: roomVoice.vad.startOfSpeechSensitivity,
+      end: roomVoice.vad.endOfSpeechSensitivity,
+      silence_ms: roomVoice.vad.silenceDurationMs,
+      ...(roomVoice.vad.prefixPaddingMs !== undefined
+        ? { prefix_ms: roomVoice.vad.prefixPaddingMs }
         : {}),
     });
+
+    // Flipping the switch mid-call changes Gemini's listening sensitivity at the next quiet moment.
+    roomModeSwitcher = createRoomModeSwitcher({
+      roomName,
+      initial: roomVoice.vad.room,
+      getRealtimeSession: () => activeRealtimeSession as RealtimeSessionLike | undefined,
+      buildDetection: buildAutomaticActivityDetection,
+      log: calllog,
+    });
+    const switcher = roomModeSwitcher;
+    const onRoomModeChanged = (changed: Record<string, string>, participant: Participant) => {
+      if (participant.identity !== shopper.identity || !(ROOM_MODE_ATTRIBUTE in changed)) return;
+      const next = parseShopperRoomMode(changed[ROOM_MODE_ATTRIBUTE]);
+      if (next) switcher.apply(next);
+    };
+    ctx.room.on(RoomEvent.ParticipantAttributesChanged, onRoomModeChanged);
+    stopRoomModeWatch = () => ctx.room.off(RoomEvent.ParticipantAttributesChanged, onRoomModeChanged);
 
     calllog(roomName, 'session_started', {
       face: tavusAvatar.startedWithFace,

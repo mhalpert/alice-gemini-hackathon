@@ -29,6 +29,11 @@ export function mountCall(root, { handlers = {} } = {}) {
         <p class="call-start__lede">She sees your outfit, shops real stores while you chat, and shows the look on you.</p>
         <input class="call-start__passcode" type="password" placeholder="Passcode" autocomplete="off" aria-label="Passcode" hidden>
         <button class="call-start__talk" type="button">Talk to Alice</button>
+        <div class="roommode" role="radiogroup" aria-label="Your room">
+          <button type="button" role="radio" data-room-mode="quiet" aria-checked="false">Quiet room</button>
+          <button type="button" role="radio" data-room-mode="noisy" aria-checked="false">Noisy room</button>
+        </div>
+        <p class="roommode__hint"></p>
         <p class="call-start__status" role="status" aria-live="polite"></p>
       </div>
     </section>
@@ -41,6 +46,7 @@ export function mountCall(root, { handlers = {} } = {}) {
         <span class="alice__state" role="status" aria-live="polite"></span>
         <video class="selfview" autoplay playsinline muted aria-label="Your camera"></video>
         <span class="selfview__muted" aria-hidden="true">Muted<span class="selfview__muted-hint"> · press M</span></span>
+        <span class="selfview__meter" aria-hidden="true"><i></i><i></i><i></i></span>
       </div>
       <div class="captions" aria-live="polite"></div>
       <form class="typebox" aria-label="Type to Alice">
@@ -51,10 +57,24 @@ export function mountCall(root, { handlers = {} } = {}) {
       <button type="button" class="controls-toggle" aria-label="Call controls" aria-expanded="false"><span aria-hidden="true"></span></button>
       <div class="controls" role="toolbar" aria-label="Call controls">
         <button type="button" data-act="mute" aria-pressed="false">Mute</button>
+        <button type="button" data-act="mic" aria-expanded="false">Mic</button>
         <button type="button" data-act="video" aria-pressed="false">Stop video</button>
         <button type="button" data-act="face" aria-pressed="false">Hide face</button>
         <button type="button" data-act="type" aria-expanded="false">Type instead</button>
         <button type="button" data-act="end" class="controls__end">End</button>
+      </div>
+      <div class="micpanel" role="dialog" aria-label="Microphone" hidden>
+        <p class="micpanel__msg" role="status" aria-live="polite"></p>
+        <label class="micpanel__pick">Microphone
+          <select class="micpanel__select"></select>
+        </label>
+        <span class="micpanel__meter" aria-hidden="true"><span></span></span>
+        <div class="roommode" role="radiogroup" aria-label="Your room">
+          <button type="button" role="radio" data-room-mode="quiet" aria-checked="false">Quiet room</button>
+          <button type="button" role="radio" data-room-mode="noisy" aria-checked="false">Noisy room</button>
+        </div>
+        <p class="roommode__hint"></p>
+        <button type="button" class="micpanel__close">Done</button>
       </div>
       <audio class="alice__audio" autoplay></audio>
     </section>`;
@@ -69,6 +89,8 @@ export function mountCall(root, { handlers = {} } = {}) {
     muteBtn: $('[data-act="mute"]'), muteQuick: $('.mute-quick'),
     typeBtn: $('[data-act="type"]'), typebox: $('.typebox'),
     typeInput: $('.typebox__input'), typeSend: $('.typebox__send'),
+    micBtn: $('[data-act="mic"]'), micPanel: $('.micpanel'), micMsg: $('.micpanel__msg'),
+    micSelect: $('.micpanel__select'), micClose: $('.micpanel__close'),
   };
 
   let room = null;
@@ -77,6 +99,8 @@ export function mountCall(root, { handlers = {} } = {}) {
   let muteBusy = false;
   let sendingText = false;
   let unsentTimer = 0;
+  let micMeterStop = null;
+  let roomMode = 'quiet'; // read from storage once the page is set up (see below)
   const body = document.body;
 
   function setState(state) {
@@ -113,6 +137,179 @@ export function mountCall(root, { handlers = {} } = {}) {
     if (!participant?.isAgent || !value) return;
     setAliceState(value);
   }
+
+  // ---- Quiet / Noisy room switch --------------------------------------------
+  //
+  // Quiet: Alice hears softer voices (best on a Zoom or Meet call, or with headphones).
+  // Noisy: she ignores other people talking nearby, but needs a clearer voice.
+  // The choice is sent with the token request and kept for next time. Mid-call it changes how
+  // readily Alice starts listening; her noise filter changes on the next call.
+
+  const ROOM_MODE_KEY = 'alice.roomMode';
+  const ROOM_MODE_HINTS = {
+    quiet: 'Hears softer voices. Best for Zoom or Meet calls and headphones.',
+    noisy: 'Ignores people talking nearby. Speak up a little.',
+  };
+
+  function readRoomMode() {
+    try {
+      const saved = localStorage.getItem(ROOM_MODE_KEY);
+      if (saved === 'quiet' || saved === 'noisy') return saved;
+    } catch {
+      // storage unavailable: use the default
+    }
+    return 'quiet';
+  }
+
+  function syncRoomModeUi() {
+    for (const button of root.querySelectorAll('[data-room-mode]')) {
+      button.setAttribute('aria-checked', String(button.dataset.roomMode === roomMode));
+    }
+    for (const hint of root.querySelectorAll('.roommode__hint')) hint.textContent = ROOM_MODE_HINTS[roomMode];
+  }
+
+  async function setRoomMode(next) {
+    if ((next !== 'quiet' && next !== 'noisy') || next === roomMode) return;
+    roomMode = next;
+    try { localStorage.setItem(ROOM_MODE_KEY, next); } catch { /* not kept for next time */ }
+    syncRoomModeUi();
+    if (room) {
+      await reportMic({ room_mode: next });
+      if (!el.micPanel.hidden) {
+        el.micMsg.textContent = next === 'quiet'
+          ? 'Switched to quiet room: Alice will pick up softer voices in a moment.'
+          : 'Switched to noisy room: Alice will ignore more background talk in a moment.';
+      }
+    }
+  }
+
+  root.addEventListener('click', (event) => {
+    const button = event.target.closest?.('[data-room-mode]');
+    if (button) setRoomMode(button.dataset.roomMode);
+  });
+
+  // ---- the shopper's mic check ---------------------------------------------
+  //
+  // Demos often run inside a Zoom or Google Meet call that is using the same mic.
+  // The meter by the self-view shows whether the mic reaches Alice, and if no speech
+  // is heard for a while the mic panel opens on its own so another input can be picked.
+
+  const MIC_SPEECH_RMS = 0.015; // a speaking voice is well above this after auto gain
+  const MIC_HEARD_MS = 400; // this much speech-level sound counts as heard
+  const MIC_SILENT_WARN_MS = 15000; // open the panel if nothing is heard this long
+
+  function micTrack() {
+    return room?.localParticipant.getTrackPublication(Track.Source.Microphone)?.track ?? null;
+  }
+
+  function setMicPanelOpen(open, message = '') {
+    el.micPanel.hidden = !open;
+    el.micBtn.setAttribute('aria-expanded', String(open));
+    if (open) {
+      el.micMsg.textContent = message || 'Talk and watch the bar move. If it stays still, pick another microphone.';
+      refreshMicList();
+    }
+  }
+
+  async function refreshMicList() {
+    if (!room) return;
+    try {
+      const devices = await Room.getLocalDevices('audioinput', false);
+      const active = room.getActiveDevice('audioinput') || micTrack()?.mediaStreamTrack?.getSettings().deviceId || 'default';
+      el.micSelect.replaceChildren(...devices.map((d) => {
+        const option = document.createElement('option');
+        option.value = d.deviceId;
+        option.textContent = d.label || 'Microphone';
+        option.selected = d.deviceId === active;
+        return option;
+      }));
+    } catch (err) {
+      console.warn('[call] could not list microphones', err);
+    }
+  }
+
+  // Tell the agent which mic is in use and whether it is heard, so call logs show it.
+  async function reportMic(fields) {
+    try { await room?.localParticipant.setAttributes(fields); } catch (err) { console.warn('[call] mic attribute not set', err); }
+  }
+
+  function stopMicMeter() {
+    if (micMeterStop) micMeterStop();
+    micMeterStop = null;
+    body.style.removeProperty('--mic-level');
+  }
+
+  function startMicMeter() {
+    stopMicMeter();
+    const track = micTrack();
+    const mediaTrack = track?.mediaStreamTrack;
+    if (!mediaTrack) return;
+    const settings = mediaTrack.getSettings?.() ?? {};
+    reportMic({
+      mic: String(mediaTrack.label || 'unknown').slice(0, 80),
+      mic_processing: ['echoCancellation', 'noiseSuppression', 'autoGainControl']
+        .map((k) => `${k}=${settings[k] ?? '?'}`).join(' '),
+    });
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx();
+      ctx.resume().catch(() => {});
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      ctx.createMediaStreamSource(new MediaStream([mediaTrack])).connect(analyser);
+      const samples = new Float32Array(analyser.fftSize);
+      const startedAt = performance.now();
+      let last = startedAt;
+      let speechMs = 0;
+      let heard = false;
+      let warned = false;
+      let frame = 0;
+      const tick = () => {
+        const now = performance.now();
+        const dt = now - last;
+        last = now;
+        analyser.getFloatTimeDomainData(samples);
+        let sum = 0;
+        for (const v of samples) sum += v * v;
+        const rms = Math.sqrt(sum / samples.length);
+        const muted = body.classList.contains('mic-muted');
+        body.style.setProperty('--mic-level', muted ? '0' : Math.min(1, rms * 12).toFixed(3));
+        if (!muted && !heard) {
+          if (rms > MIC_SPEECH_RMS) speechMs += dt;
+          if (speechMs >= MIC_HEARD_MS) {
+            heard = true;
+            body.classList.remove('mic-unheard');
+            reportMic({ mic_heard: 'yes' });
+            if (warned && !el.micPanel.hidden) el.micMsg.textContent = 'Got it, Alice can hear you now.';
+          } else if (!warned && now - startedAt > MIC_SILENT_WARN_MS) {
+            warned = true;
+            body.classList.add('mic-unheard');
+            reportMic({ mic_heard: 'no' });
+            setMicPanelOpen(true, 'Alice can’t hear your mic. If you’re on a Zoom or Meet call, pick the same microphone it uses, then say something.');
+          }
+        }
+        frame = requestAnimationFrame(tick);
+      };
+      tick();
+      micMeterStop = () => { cancelAnimationFrame(frame); ctx.close().catch(() => {}); };
+    } catch (err) {
+      console.warn('[call] mic meter unavailable', err);
+    }
+  }
+
+  el.micSelect.addEventListener('change', async () => {
+    if (!room) return;
+    try {
+      await room.switchActiveDevice('audioinput', el.micSelect.value);
+      el.micMsg.textContent = 'Say something and watch the bar move.';
+      startMicMeter();
+    } catch (err) {
+      console.warn('[call] could not switch microphone', err);
+      el.micMsg.textContent = 'That microphone would not start. Try another one.';
+    }
+  });
+
+  el.micClose.addEventListener('click', () => setMicPanelOpen(false));
 
   // ---- captions -----------------------------------------------------------
 
@@ -348,6 +545,10 @@ export function mountCall(root, { handlers = {} } = {}) {
 
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
+      if (!el.micPanel.hidden) {
+        setMicPanelOpen(false);
+        return;
+      }
       if (body.classList.contains('typing-open')) {
         setTypingOpen(false, { returnFocus: true });
         return;
@@ -372,6 +573,10 @@ export function mountCall(root, { handlers = {} } = {}) {
     if (!button) return;
     if (button.dataset.act === 'type') {
       setTypingOpen(!body.classList.contains('typing-open'), { returnFocus: true });
+      return;
+    }
+    if (button.dataset.act === 'mic') {
+      setMicPanelOpen(el.micPanel.hidden);
       return;
     }
     if (!room) return;
@@ -446,7 +651,7 @@ export function mountCall(root, { handlers = {} } = {}) {
     const res = await fetch('/api/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(passcode ? { passcode } : {}),
+      body: JSON.stringify({ ...(passcode ? { passcode } : {}), room_mode: roomMode }),
     });
     if (res.status === 401 || res.status === 403) return { needsPasscode: true };
     // 429: the hourly call limit is reached, or this visitor tried too many passcodes
@@ -490,11 +695,13 @@ export function mountCall(root, { handlers = {} } = {}) {
       const currentRoom = new Room({
         adaptiveStream: true,
         dynacast: true,
+        // No voiceIsolation: stacked on noise suppression and the agent's own voice filter
+        // it can strip a quieter or farther voice, which is common when a Zoom or Meet
+        // call shares the mic during a demo.
         audioCaptureDefaults: {
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
-          voiceIsolation: true,
         },
       });
       room = currentRoom;
@@ -528,6 +735,12 @@ export function mountCall(root, { handlers = {} } = {}) {
         for (const participant of room.remoteParticipants.values()) syncAgentState(participant);
       });
       room.on(RoomEvent.Disconnected, () => reset('Call ended. Talk to Alice again whenever you like.'));
+      room.on(RoomEvent.MediaDevicesChanged, () => {
+        if (room === currentRoom && !el.micPanel.hidden) refreshMicList();
+      });
+      room.on(RoomEvent.LocalTrackPublished, (pub) => {
+        if (room === currentRoom && pub?.source === Track.Source.Microphone) startMicMeter();
+      });
 
       body.classList.add('no-face');
       setAliceState('joining');
@@ -546,6 +759,9 @@ export function mountCall(root, { handlers = {} } = {}) {
 
   function reset(message = '') {
     stopOrb();
+    stopMicMeter();
+    setMicPanelOpen(false);
+    body.classList.remove('mic-unheard');
     room = null;
     aliceState = null;
     muteBusy = false;
@@ -588,6 +804,8 @@ export function mountCall(root, { handlers = {} } = {}) {
     showCaption('alice', 'Preview mode: this is where Alice talks.');
   }
 
+  roomMode = readRoomMode();
+  syncRoomModeUi();
   el.talk.addEventListener('click', start);
   el.passcode.addEventListener('keydown', (event) => { if (event.key === 'Enter') start(); });
   setState('idle');

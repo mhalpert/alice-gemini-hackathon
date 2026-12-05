@@ -1586,10 +1586,13 @@ export function createAliceHandler(opts: AliceServerOptions = {}): RequestListen
         const trimmedName = typeof body.name === 'string' ? body.name.trim().slice(0, 40) : '';
         const displayName = trimmedName || 'Shopper';
 
+        // The call page's Quiet / Noisy room switch; the agent reads it when the shopper joins.
+        const roomMode = body.room_mode === 'quiet' || body.room_mode === 'noisy' ? body.room_mode : undefined;
         const at = new AccessToken(apiKey, apiSecret, {
           identity,
           name: displayName,
           ttl: TOKEN_TTL_SECONDS,
+          ...(roomMode ? { attributes: { room_mode: roomMode } } : {}),
         });
         at.addGrant({
           roomJoin: true,

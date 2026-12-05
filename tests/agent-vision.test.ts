@@ -934,3 +934,25 @@ test('attachCameraStatusWatcher pauses/resumes vision on camera attribute and mu
   appContext.dispose();
   assert.equal(cam.cancelled, true);
 });
+
+test('attachCameraStatusWatcher logs the shopper mic report from the call page', () => {
+  const room = new EventEmitter();
+  const shopper = { identity: 'shopper-1', attributes: {} as Record<string, string>, trackPublications: new Map() };
+  const logs: Array<[string, Record<string, unknown> | undefined]> = [];
+  const watcher = attachCameraStatusWatcher({
+    roomName: 'room-mic',
+    room: room as never,
+    shopper: shopper as never,
+    appContext: new AppContextSender({ send: () => {}, initialState: 'listening' }),
+    log: (_room, ev, data) => logs.push([ev, data]),
+  });
+  room.emit(RoomEvent.ParticipantAttributesChanged, { mic: 'MacBook Pro Microphone', mic_processing: 'echoCancellation=true' }, shopper);
+  room.emit(RoomEvent.ParticipantAttributesChanged, { mic_heard: 'no' }, { identity: 'someone-else' });
+  room.emit(RoomEvent.ParticipantAttributesChanged, { mic_heard: 'no' }, shopper);
+  const micLogs = logs.filter(([ev]) => ev === 'shopper_mic');
+  assert.deepEqual(micLogs, [
+    ['shopper_mic', { mic: 'MacBook Pro Microphone', mic_processing: 'echoCancellation=true' }],
+    ['shopper_mic', { mic_heard: 'no' }],
+  ]);
+  watcher.cleanup();
+});

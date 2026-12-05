@@ -363,6 +363,25 @@ describe('Alice server', () => {
     assert.deepEqual(await res.json(), { error: 'livekit_not_configured' });
   });
 
+  it('puts the Quiet / Noisy room choice into the token attributes, and ignores other values', async () => {
+    env.LIVEKIT_API_KEY = 'devkey';
+    env.LIVEKIT_API_SECRET = 'x'.repeat(40);
+    env.LIVEKIT_URL = 'wss://example.livekit.cloud';
+    delete env.ALICE_PASSCODE;
+    const mint = async (room_mode: unknown) => {
+      const res = await fetch(`${baseUrl}/api/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ room_mode }),
+      });
+      assert.equal(res.status, 200);
+      return decodeJwtPayload(String(((await res.json()) as Record<string, unknown>).token));
+    };
+    assert.deepEqual((await mint('quiet')).attributes, { room_mode: 'quiet' });
+    assert.deepEqual((await mint('noisy')).attributes, { room_mode: 'noisy' });
+    assert.equal((await mint('loud')).attributes, undefined);
+  });
+
   it('mints valid LiveKit JWT tokens with explicit agent dispatch and distinct rooms', async () => {
     env.LIVEKIT_API_KEY = 'devkey';
     env.LIVEKIT_API_SECRET = 'x'.repeat(40);
