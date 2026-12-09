@@ -11,6 +11,7 @@ import {
   type TryOnExtrasResult,
 } from './media/pure.ts';
 import { logEvent } from './store/log.ts';
+import { callSimMedia } from './media/simflags.ts';
 import type { Outfit } from './types.ts';
 
 const scenePrewarmCache = createScenePrewarmCache();
@@ -38,7 +39,7 @@ export async function tryOn(
       ms: number;
       id: string;
       check?: TryOnCheck;
-    }>('tryOn', { personJpeg, outfit, opts }, 120_000);
+    }>('tryOn', { personJpeg, outfit, opts: { ...opts, sim: callSimMedia() } }, 120_000);
     if (res.check) {
       logEvent('tryon_check', {
         outfit: outfitTag,
@@ -89,7 +90,7 @@ export async function tryOnScene(
     const capMs = positiveCapMs('ALICE_TRYON_SCENE_CAP_MS', 45_000);
     const res = await mediaRequest<TryOnExtraRender | null>(
       'tryOnScene',
-      { studio, outfit, opts },
+      { studio, outfit, opts: { ...opts, sim: callSimMedia() } },
       capMs + 5_000,
     );
 
@@ -190,7 +191,7 @@ export async function tryOnVideo(
     const capMs = positiveCapMs('ALICE_TRYON_VIDEO_CAP_MS', 120_000);
     const res = await mediaRequest<TryOnExtraRender | null>(
       'tryOnVideo',
-      { still, outfit, opts },
+      { still, outfit, opts: { ...opts, sim: callSimMedia() } },
       capMs + 10_000,
     );
 

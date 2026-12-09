@@ -2610,23 +2610,65 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
     }
   }
 
+  // During a live call a look card shows a "laying it out" loader until its collage image has
+  // loaded, instead of flashing the raw item grid first. If no collage shows up in time (or the
+  // image fails), the loader gives way to the item grid so a card is never stuck loading.
+  const COLLAGE_PENDING_FALLBACK_MS = 8000;
+  const collagePendingTimers = new WeakMap();
+
+  function clearCollagePending(visualEl) {
+    if (!visualEl) return;
+    visualEl.classList.remove('is-collage-pending');
+    const timer = collagePendingTimers.get(visualEl);
+    if (timer) {
+      clearTimeout(timer);
+      collagePendingTimers.delete(visualEl);
+    }
+  }
+
+  function markCollagePending(visualEl) {
+    if (!visualEl || !document.body.classList.contains('call-live')) return;
+    visualEl.classList.add('is-collage-pending');
+    if (collagePendingTimers.has(visualEl)) return;
+    collagePendingTimers.set(
+      visualEl,
+      setTimeout(() => {
+        collagePendingTimers.delete(visualEl);
+        visualEl.classList.remove('is-collage-pending');
+      }, COLLAGE_PENDING_FALLBACK_MS)
+    );
+  }
+
   function applyLookCardCollage(visualEl, boardLayerEl, boardImgEl, collageUrl) {
     if (!visualEl || !boardLayerEl || !boardImgEl) return;
     if (collageUrl) {
       const nextSrc = stageUrl(collageUrl, 900);
+      const showCollage = () => {
+        if (boardImgEl.getAttribute('src') !== nextSrc) return;
+        clearCollagePending(visualEl);
+        visualEl.classList.add('has-collage');
+        boardLayerEl.tabIndex = 0;
+        boardLayerEl.setAttribute('aria-hidden', 'false');
+      };
       boardImgEl.hidden = false;
       if (boardImgEl.getAttribute('src') !== nextSrc) {
         boardImgEl.setAttribute('src', nextSrc);
       }
-      visualEl.classList.add('has-collage');
-      boardLayerEl.tabIndex = 0;
-      boardLayerEl.setAttribute('aria-hidden', 'false');
+      if (boardImgEl.complete && boardImgEl.naturalWidth > 0) {
+        showCollage();
+      } else {
+        // Keep the loader (or the current view) up until the image itself is ready.
+        if (!visualEl.classList.contains('has-collage')) markCollagePending(visualEl);
+        boardImgEl.addEventListener('load', showCollage, { once: true });
+        boardImgEl.addEventListener('error', () => clearCollagePending(visualEl), { once: true });
+      }
     } else {
       visualEl.classList.remove('has-collage');
       boardImgEl.removeAttribute('src');
       boardImgEl.hidden = true;
       boardLayerEl.tabIndex = -1;
       boardLayerEl.setAttribute('aria-hidden', 'true');
+      markCollagePending(visualEl);
     }
   }
 
@@ -2755,6 +2797,11 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
             dataset: { lookVisual: look.number },
           },
           piecesGrid,
+          el(
+            'div',
+            { className: 'look-board-loader skeleton-block', 'aria-hidden': 'true' },
+            el('p', { className: 'look-board-loader-text' }, 'Laying it out…')
+          ),
           boardLayer
         );
 

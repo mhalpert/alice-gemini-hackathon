@@ -382,6 +382,29 @@ describe('Alice server', () => {
     assert.equal((await mint('loud')).attributes, undefined);
   });
 
+  it('marks a call as internal testing only when the page sends internal_test: true', async () => {
+    env.LIVEKIT_API_KEY = 'devkey';
+    env.LIVEKIT_API_SECRET = 'x'.repeat(40);
+    env.LIVEKIT_URL = 'wss://example.livekit.cloud';
+    delete env.ALICE_PASSCODE;
+    const mint = async (body: Record<string, unknown>) => {
+      const res = await fetch(`${baseUrl}/api/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      assert.equal(res.status, 200);
+      return decodeJwtPayload(String(((await res.json()) as Record<string, unknown>).token));
+    };
+    assert.deepEqual((await mint({ room_mode: 'quiet', internal_test: true })).attributes, {
+      room_mode: 'quiet',
+      internal_test: '1',
+    });
+    assert.deepEqual((await mint({ internal_test: true })).attributes, { internal_test: '1' });
+    assert.equal((await mint({ internal_test: 'yes' })).attributes, undefined);
+    assert.deepEqual((await mint({ room_mode: 'noisy', internal_test: false })).attributes, { room_mode: 'noisy' });
+  });
+
   it('mints valid LiveKit JWT tokens with explicit agent dispatch and distinct rooms', async () => {
     env.LIVEKIT_API_KEY = 'devkey';
     env.LIVEKIT_API_SECRET = 'x'.repeat(40);

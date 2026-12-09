@@ -346,12 +346,48 @@ export interface ToolRuntimeOptions {
   onSlowToolEnd?: (params: { name: string; callId: string }) => void;
   onToolResult?: (params: { name: string; callId: string; text: string }) => void;
   getShopperTurns?: () => readonly string[];
+  /**
+   * Pick gate: refuse pick_outfit until the shopper has spoken after the looks landed, so Alice
+   * cannot choose a look for them. Off by default; the worker turns it on (ALICE_PICK_GATE=0 disables).
+   */
+  pickGate?: boolean;
+  /** How long a gated tool waits for a just-spoken shopper turn to arrive before refusing. */
+  pickGateWaitMs?: number;
+  /**
+   * Answer gate: hold build_outfits, add_to_bag, show_on_me and swap_piece while Alice's own
+   * question is still unanswered (e.g. she asks the budget, then builds with a guessed one).
+   * Off by default; the worker turns it on (ALICE_ANSWER_GATE=0 disables).
+   */
+  answerGate?: boolean;
+  /**
+   * Runs before a tool. Returns null when nothing applies (the tool starts at once); otherwise a
+   * promise of a string to use as the result instead of running the tool, or of null to run it.
+   */
+  holdTool?: (name: string) => Promise<string | null> | null;
   getSnapshot?: () => CameraSnapshot | null;
   getLatestFrameJpeg?: () => Uint8Array | null;
   page?: PageSender;
   state?: CallStateStore;
   deps?: ToolDeps;
   signal?: AbortSignal;
+}
+
+export const DEFAULT_PICK_GATE_WAIT_MS = 1_200;
+const PICK_GATE_POLL_MS = 100;
+/** Results starting with "Held:" are delivered silently (see patches.ts) so Alice is not cut off. */
+export const PICK_GATE_HELD_TEXT =
+  'Held: no look was picked. Only the shopper chooses the look, and they have not answered yet. Do not call pick_outfit again and do not walk through any look until they name one. If you have not asked which look they want, ask once in one short line; otherwise say nothing and wait.';
+export const PICK_GATE_BUILD_LINE =
+  'The shopper chooses the look: after you present them, stop and wait. Never call pick_outfit until the shopper names a look or tells you to choose.';
+export const ANSWER_GATED_TOOLS: ReadonlySet<string> = new Set([
+  'build_outfits',
+  'add_to_bag',
+  'show_on_me',
+  'swap_piece',
+]);
+
+export function answerGateHeldText(name: string): string {
+  return `Held: ${name} was not run. You just asked the shopper a question and they have not answered. Say nothing more about it; wait for their answer, then act on exactly what they say.`;
 }
 
 export function stableStringify(value: unknown): string {
@@ -706,6 +742,14 @@ export function createToolWrapper(options: ToolRuntimeOptions): ToolWrapperConte
         });
 
         const promise = (async (): Promise<string> => {
+          const pendingHold = options.holdTool ? options.holdTool(name) : null;
+          const held = pendingHold === null ? null : await pendingHold;
+          if (held !== null) {
+            // Not run: drop it from the duplicate cache so the real call can follow right away.
+            if (useDedupe) recentCalls.delete(dedupKey);
+            logFn(options.room, 'tool_result', { name, call_id: callId, text: held, duration_ms: 0 });
+            return held;
+          }
           options.onToolStart?.({ name, callId });
           try {
             const result = await handler(args, { toolCallId: callId });
@@ -1223,6 +1267,7 @@ function combineBagNotAdded(entries: Iterable<BaggedLookState>): BagNotAdded[] {
 export function createAgentTools(options: ToolRuntimeOptions) {
   const wrapper = createToolWrapper({
     ...options,
+    holdTool: (name) => answerGateHold(name) ?? (options.holdTool ? options.holdTool(name) : null),
     onToolStart: (ev) => {
       if (
         ev.name === 'show_on_me' ||
@@ -1254,6 +1299,37 @@ export function createAgentTools(options: ToolRuntimeOptions) {
   const page = options.page ?? NOOP_PAGE_SENDER;
   const stateStore =
     options.state ?? createCallStateStore({ roomName: options.room, log: logFn });
+  // Pick gate bookkeeping: shopper turn count at the moment the current looks first landed.
+  let looksLandedAtTurn: number | null = null;
+  let looksLandedGen = -1;
+  const pickGateWaitMs = Math.max(0, options.pickGateWaitMs ?? DEFAULT_PICK_GATE_WAIT_MS);
+
+  /** Polls up to pickGateWaitMs for `ok()` to become true (a transcript may still be in flight). */
+  async function waitUntil(ok: () => boolean): Promise<boolean> {
+    if (ok()) return true;
+    const steps = Math.ceil(pickGateWaitMs / PICK_GATE_POLL_MS);
+    for (let i = 0; i < steps; i++) {
+      await new Promise<void>((resolve) => scheduleTimer(resolve, PICK_GATE_POLL_MS));
+      if (ok()) return true;
+    }
+    return false;
+  }
+
+  /** True once the shopper has spoken since `turnCount`; waits briefly for a transcript in flight. */
+  function waitForShopperTurnAfter(turnCount: number): Promise<boolean> {
+    return waitUntil(() => stateStore.getShopperTurnCount() > turnCount);
+  }
+
+  /** Answer gate (see ToolRuntimeOptions.answerGate). */
+  function answerGateHold(name: string): Promise<string | null> | null {
+    if (!options.answerGate || !ANSWER_GATED_TOOLS.has(name) || stateStore.get().express) return null;
+    if (!stateStore.hasOpenAliceQuestion()) return null;
+    return waitUntil(() => !stateStore.hasOpenAliceQuestion()).then((answered) => {
+      if (answered) return null;
+      logFn(options.room, 'answer_gate', { tool: name, blocked: true });
+      return answerGateHeldText(name);
+    });
+  }
   const bitPicker =
     options.bitPicker ??
     createBitPicker({
@@ -2203,6 +2279,11 @@ export function createAgentTools(options: ToolRuntimeOptions) {
               replace,
             });
 
+            if (looksLandedAtTurn === null || looksLandedGen !== myGen) {
+              looksLandedGen = myGen;
+              looksLandedAtTurn = stateStore.getShopperTurnCount();
+            }
+
             logFn(options.room, 'build_progress', {
               index,
               name: numbered.name,
@@ -2299,6 +2380,9 @@ export function createAgentTools(options: ToolRuntimeOptions) {
             headerLines.push(
               `Built ${sorted.length} looks and they are now on screen. Call out your favourite and be honest if any piece is a budget compromise.`,
             );
+            if (options.pickGate && !stateStore.get().express) {
+              headerLines.push(PICK_GATE_BUILD_LINE);
+            }
           } else {
             headerLines.push(
               `Built ${sorted.length} looks, but the page did not confirm displaying them yet.`,
@@ -2348,6 +2432,18 @@ export function createAgentTools(options: ToolRuntimeOptions) {
         const outfit = outfitsByNumber.get(lookNumber);
         if (!outfit) {
           return `Look ${lookNumber} does not exist. ${availableLookHint()}`;
+        }
+
+        if (options.pickGate && !stateStore.get().express && looksLandedAtTurn !== null) {
+          const landedAt = looksLandedAtTurn;
+          const shopperChose = await waitForShopperTurnAfter(landedAt);
+          if (!shopperChose) {
+            // Let a real pick through as soon as the shopper answers: drop this refusal from the
+            // duplicate-call cache (invalidate with no name clears every entry, this one included).
+            wrapper.invalidate();
+            logFn(options.room, 'pick_gate', { outfit: lookNumber, blocked: true });
+            return PICK_GATE_HELD_TEXT;
+          }
         }
 
         stateStore.dispatch({ type: 'pick_look', look: lookNumber });

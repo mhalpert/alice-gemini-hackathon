@@ -201,3 +201,51 @@ test('camera status helpers prefer explicit camera attribute and fall back to vi
     'off',
   );
 });
+
+test('AppContextSender holds messages while a slow tool works and flushes after release', () => {
+  const sent: string[] = [];
+  const clock = createFakeScheduler();
+  const sender = new AppContextSender({
+    send: (text) => sent.push(text),
+    initialState: 'listening',
+    flushDelayMs: 300,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+  });
+
+  sender.hold('build-1');
+  sender.sendCallState('occasion=beach wedding; budget=$500');
+  assert.deepEqual(sent, [], 'nothing goes out while a tool hold is active, even when idle');
+
+  // Alice speaks and stops while the tool is still working: still held.
+  sender.setAgentState('speaking');
+  sender.setAgentState('listening');
+  clock.advance(1000);
+  assert.deepEqual(sent, []);
+
+  sender.sendCallState('occasion=beach wedding; budget=$500; looks=2');
+  sender.release('build-1');
+  assert.deepEqual(sent, [], 'flush waits for the usual short delay after release');
+  clock.advance(300);
+  assert.deepEqual(sent, ['CALL STATE: occasion=beach wedding; budget=$500; looks=2']);
+  assert.equal(sender.holdCount, 0);
+});
+
+test('AppContextSender releases a stuck hold on its own after the safety limit', () => {
+  const sent: string[] = [];
+  const clock = createFakeScheduler();
+  const sender = new AppContextSender({
+    send: (text) => sent.push(text),
+    initialState: 'listening',
+    flushDelayMs: 300,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+  });
+  sender.hold('stuck', 5_000);
+  sender.sendCameraStatus('off');
+  clock.advance(4_999);
+  assert.deepEqual(sent, []);
+  clock.advance(1);
+  clock.advance(300);
+  assert.deepEqual(sent, ['CAMERA STATUS: off']);
+});

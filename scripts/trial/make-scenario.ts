@@ -27,6 +27,15 @@ const SCENARIOS: Record<string, Line[]> = {
     { gap: 25, text: "That's it, thanks Alice." },
   ],
 };
+// Modelled on Mike's live call of 2026-12-08: name, a long quiet stretch, occasion and budget as
+// two separate sentences, then 40 s of silence while "considering" the looks before choosing.
+SCENARIOS.consider = [
+  { gap: 10, text: 'My name is Sam.' },
+  { gap: 34, text: "I'm looking for an occasion. I have a wedding on a beach." },
+  { gap: 2.7, text: 'My budget is five hundred dollars.' },
+  { gap: 40, text: 'I like the second one.' },
+  { gap: 14, text: 'Okay.' },
+];
 const name = process.argv[2] ?? 'hesitant';
 const LINES = SCENARIOS[name]!;
 const ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_API_KEY, httpOptions: { apiVersion: 'v1beta' } });

@@ -300,3 +300,16 @@ test('installed @livekit/agents-plugin-google RealtimeSession exposes all patche
   }
   assert.equal(typeof proto.sendClientEvent, 'function');
 });
+
+test('summarizeWireEvent: describes text, content and tool responses, skips audio', async () => {
+  const { summarizeWireEvent } = await import('../src/agent/patches.ts');
+  assert.equal(summarizeWireEvent({ type: 'realtime_input', value: { audio: { data: 'x' } } }), null);
+  assert.deepEqual(
+    summarizeWireEvent({ type: 'content', value: { turnComplete: false, turns: [{ role: 'user', parts: [{ text: 'CALL STATE: a' }] }] } }),
+    { type: 'content', turn_complete: false, turns: [{ role: 'user', text: 'CALL STATE: a' }] },
+  );
+  assert.deepEqual(
+    summarizeWireEvent({ type: 'tool_response', value: { functionResponses: [{ name: 'pick_outfit', scheduling: 'SILENT' }] } }),
+    { type: 'tool_response', responses: [{ name: 'pick_outfit', scheduling: 'SILENT', will_continue: false }] },
+  );
+});

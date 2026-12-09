@@ -50,6 +50,14 @@ import {
   sendInterimToolNote,
 } from './patches.ts';
 import { createToolResultNudger } from './nudge.ts';
+import { setCallSimMedia } from '../media/simflags.ts';
+import { createSpontaneousTurnGuard, isPromptingWireEvent } from './spontaneous.ts';
+
+/** How long a self-started turn may play before it is cut, in case a shopper transcript is late. */
+const SPONTANEOUS_BLOCK_GRACE_MS = 300;
+
+/** Shopper attribute set by the call page's "Internal testing" switch (see server.ts /api/token). */
+export const INTERNAL_TEST_ATTRIBUTE = 'internal_test';
 import { createBagClaimGuard } from './bagguard.ts';
 import { createOrderController } from './order.ts';
 import { createPageSender } from './page.ts';
@@ -562,6 +570,18 @@ export default defineAgent({
     const RACK_OR_FORK_RE =
       /\boff the racks?\b|\bpulled (?:a few|some) things\b|\bdressing for an occasion\b|\bone specific item\b|\bhunting for (?:one )?specific\b/i;
 
+    // Trial: cut off turns Gemini starts on its own with nothing new to answer
+    // (ALICE_SPONTANEOUS_GUARD=0 disables). See spontaneous.ts.
+    const turnGuard = process.env.ALICE_SPONTANEOUS_GUARD === '0' ? null : createSpontaneousTurnGuard();
+    let shopperActivityCount = 0;
+    const noteShopperActivity = () => {
+      shopperActivityCount += 1;
+      turnGuard?.onShopperActivity();
+    };
+    const onWireEvent = (summary: Record<string, unknown>) => {
+      if (isPromptingWireEvent(summary)) turnGuard?.onPromptSent();
+    };
+
     // Patch every RealtimeSession as soon as the model creates it (before WebSocket traffic begins).
     const origCreateSession = model.session.bind(model);
     model.session = (sessionOpts) => {
@@ -569,7 +589,16 @@ export default defineAgent({
       activeRealtimeSession = rtSession;
       applyRealtimeSessionPatches(rtSession, {
         room: roomName,
-        shouldSilenceToolResult: (fr) => fr.name === 'show_rack' && rackLineAlreadySpoken,
+        onWireEvent,
+        // Evaluated when the final show_rack result is about to be sent. Alice often says the rack
+        // line after the tool has finished but before its result is delivered (results wait for
+        // her to stop talking), so the "already said it" window stays open until this point.
+        shouldSilenceToolResult: (fr) => {
+          if (fr.name !== 'show_rack') return false;
+          const alreadySaid = rackLineAlreadySpoken;
+          rackActive = false;
+          return alreadySaid;
+        },
       });
       return rtSession;
     };
@@ -720,6 +749,10 @@ export default defineAgent({
       room: roomName,
       page,
       state: callState,
+      // Trial: Alice may not pick a look until the shopper has spoken after the looks landed.
+      pickGate: process.env.ALICE_PICK_GATE !== '0',
+      // Trial: no building, bagging, try-on or swaps while Alice's own question is unanswered.
+      answerGate: process.env.ALICE_ANSWER_GATE !== '0',
       bitPicker,
       signal: toolAbort.signal,
       purchaseEnabled: config.purchase,
@@ -738,14 +771,22 @@ export default defineAgent({
         revealSequencer.onToolStart(ev.callId, ev.name);
       },
       onToolEnd: (ev) => {
-        if (ev.name === 'show_rack') {
+        // Trial switch: ALICE_RACK_FIX=0 restores the old behaviour (window closes at tool end).
+        if (ev.name === 'show_rack' && process.env.ALICE_RACK_FIX === '0') {
           rackActive = false;
         }
         silenceCheckIn.onToolEnd(ev.callId);
         revealSequencer.onToolEnd(ev.callId);
       },
-      onSlowToolStart: (ev) => toolFiller.onToolStart(ev),
-      onSlowToolEnd: (ev) => toolFiller.onToolEnd(ev.callId, ev.name),
+      onSlowToolStart: (ev) => {
+        // Trial: keep CALL STATE messages back while a slow tool works (ALICE_CONTEXT_HOLD=0 disables).
+        if (process.env.ALICE_CONTEXT_HOLD !== '0') appContext.hold(ev.callId || ev.name);
+        toolFiller.onToolStart(ev);
+      },
+      onSlowToolEnd: (ev) => {
+        appContext.release(ev.callId || ev.name);
+        toolFiller.onToolEnd(ev.callId, ev.name);
+      },
       onToolResult: (ev) => {
         toolFiller.onToolResult(ev);
         resultNudger.onToolResult(ev);
@@ -776,6 +817,25 @@ export default defineAgent({
     const loggedUserItemIds = new Set<string>();
 
     session.on(voice.AgentSessionEventTypes.AgentStateChanged, (ev) => {
+      if (turnGuard && (ev.newState === 'speaking' || ev.newState === 'thinking') && (ev.oldState === 'listening' || ev.oldState === 'initializing')) {
+        const decision = turnGuard.onTurnStart();
+        if (decision === 'block' && ev.oldState === 'listening') {
+          // Give a just-finished shopper sentence a moment to show up as a transcript first.
+          const activityAtStart = shopperActivityCount;
+          setTimeout(() => {
+            if (shopperActivityCount !== activityAtStart) {
+              calllog(roomName, 'spontaneous_turn_allowed_late', {});
+              return;
+            }
+            calllog(roomName, 'spontaneous_turn_blocked', {});
+            try {
+              void session.interrupt({ force: true });
+            } catch (err) {
+              calllog(roomName, 'session_error', { source: 'spontaneous_guard', error: err instanceof Error ? err : new Error(String(err)) });
+            }
+          }, SPONTANEOUS_BLOCK_GRACE_MS);
+        }
+      }
       appContext.setAgentState(ev.newState);
       resultNudger.onAgentStateChanged(ev.newState);
       revealSequencer.onAgentStateChanged(ev.newState);
@@ -786,6 +846,7 @@ export default defineAgent({
     });
 
     session.on(voice.AgentSessionEventTypes.UserStateChanged, (ev) => {
+      if (ev.newState === 'speaking') noteShopperActivity();
       resultNudger.onUserStateChanged(ev.newState);
       revealSequencer.onUserStateChanged(ev.newState);
       walkthrough.onUserStateChanged(ev.newState);
@@ -796,6 +857,13 @@ export default defineAgent({
     });
 
     session.on(voice.AgentSessionEventTypes.UserInputTranscribed, (ev) => {
+      // Gemini decides turns server-side, so the room's own speaking signal can miss the shopper
+      // entirely. Partial transcripts arrive while they talk: count those as activity so the
+      // dead-air nudge does not fire in the middle of their sentence.
+      if (ev.transcript?.trim()) noteShopperActivity();
+      if (!ev.isFinal && ev.transcript?.trim()) {
+        silenceCheckIn.onShopperActivity();
+      }
       if (ev.isFinal && ev.transcript) {
         callState.recordShopperTurn(ev.transcript, ev.itemId);
         silenceCheckIn.onShopperActivity();
@@ -815,6 +883,8 @@ export default defineAgent({
           rackLineAlreadySpoken = true;
         }
         resultNudger.onAssistantMessage(text);
+        toolFiller.onAssistantMessage?.(text);
+        if (!ev.item.interrupted && /\?["'”’)]*\s*$/.test(text)) callState.recordAliceQuestion();
         if (!ev.item.interrupted) bagGuard?.onAssistantMessage(text);
         revealSequencer.onAssistantMessage();
         silenceCheckIn.onAssistantMessage(text, { interrupted: ev.item.interrupted });
@@ -822,6 +892,7 @@ export default defineAgent({
         calllog(roomName, 'alice_said', { text, interrupted: ev.item.interrupted });
       } else if (ev.item.type === 'message' && ev.item.role === 'user') {
         const text = ev.item.textContent ?? '';
+        if (text.trim()) noteShopperActivity();
         if (text.trim().length > 0) {
           callState.recordShopperTurn(text, ev.item.id);
           silenceCheckIn.onShopperActivity();
@@ -939,9 +1010,17 @@ export default defineAgent({
       attributes: shopper.attributes,
     });
 
+    // "Internal testing" switch on the call page: no avatar, and fake try-on images, scenes and
+    // video for this call. Live voice, outfit planning and store search stay real.
+    const internalTest = shopper.attributes?.[INTERNAL_TEST_ATTRIBUTE] === '1';
+    setCallSimMedia(internalTest ? 'all' : 'none');
+    if (internalTest) {
+      calllog(roomName, 'internal_test', { avatar: 'off', media: 'simulated' });
+    }
+
     const tavusAvatar = await startTavusAvatar({
       roomName,
-      config,
+      config: internalTest ? { ...config, avatar: 'none' } : config,
       session,
       room: ctx.room,
       staleCleanupPromise: staleTavusCleanup,
@@ -979,7 +1058,7 @@ export default defineAgent({
         ?.realtimeLLMSession;
     if (liveRtSession && liveRtSession !== activeRealtimeSession) {
       activeRealtimeSession = liveRtSession;
-      applyRealtimeSessionPatches(liveRtSession, { room: roomName });
+      applyRealtimeSessionPatches(liveRtSession, { room: roomName, onWireEvent });
     } else if (!liveRtSession) {
       applyRealtimeSessionPatches(undefined, { room: roomName });
     }

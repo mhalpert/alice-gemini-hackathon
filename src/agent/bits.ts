@@ -132,6 +132,8 @@ export interface BitPicker {
   countForWait(waitId: string): number;
   clearWait(waitId: string): void;
   usedIds(): string[];
+  /** Alice told a joke of this theme herself; the next pick avoids it. */
+  noteThemeUsed?(theme: BitTheme): void;
 }
 
 export function createBitPicker(options: BitPickerOptions = {}): BitPicker {
@@ -221,6 +223,9 @@ export function createBitPicker(options: BitPickerOptions = {}): BitPicker {
       waitCounts.delete(waitId);
     },
 
+    noteThemeUsed(theme: BitTheme) {
+      lastTheme = theme;
+    },
     usedIds(): string[] {
       return Array.from(currentUsedSet());
     },

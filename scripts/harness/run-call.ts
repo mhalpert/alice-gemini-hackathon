@@ -55,6 +55,86 @@ function loadEnvIfNeeded(): void {
   }
 }
 
+/** First frame of a 4:2:0 .y4m file as raw planar YUV bytes. */
+function readFirstY4mFrame(file: string): { width: number; height: number; data: Buffer } {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const head = Buffer.alloc(512);
+    fs.readSync(fd, head, 0, head.length, 0);
+    const headerEnd = head.indexOf(0x0a);
+    const header = head.toString('ascii', 0, headerEnd);
+    const width = Number(/ W(\d+)/.exec(header)?.[1]);
+    const height = Number(/ H(\d+)/.exec(header)?.[1]);
+    const frameLineEnd = head.indexOf(0x0a, headerEnd + 1);
+    if (!width || !height || headerEnd < 0 || frameLineEnd < 0) {
+      throw new Error(`Unreadable y4m header in ${file}`);
+    }
+    const data = Buffer.alloc((width * height * 3) / 2);
+    fs.readSync(fd, data, 0, data.length, frameLineEnd + 1);
+    return { width, height, data };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** Page script that replaces getUserMedia with a Web Audio mic and a canvas camera. */
+function buildSynthMediaScript(width: number, height: number): string {
+  return `(() => {
+  const W = ${width}, H = ${height};
+  const md = navigator.mediaDevices;
+  let audioTrackP = null;
+  let videoStreamP = null;
+  function audioTrack() {
+    if (!audioTrackP) audioTrackP = (async () => {
+      const ctx = new AudioContext({ sampleRate: 48000 });
+      const bytes = await (await fetch('/__harness/audio.wav')).arrayBuffer();
+      const decoded = await ctx.decodeAudioData(bytes);
+      const dest = ctx.createMediaStreamDestination();
+      const src = ctx.createBufferSource();
+      src.buffer = decoded;
+      src.connect(dest);
+      await ctx.resume();
+      src.start();
+      window.__synthMedia = { ctx, src };
+      return dest.stream.getAudioTracks()[0];
+    })();
+    return audioTrackP;
+  }
+  function videoStream() {
+    if (!videoStreamP) videoStreamP = (async () => {
+      const yuv = new Uint8Array(await (await fetch('/__harness/frame.yuv')).arrayBuffer());
+      const canvas = document.createElement('canvas');
+      canvas.width = W; canvas.height = H;
+      const cx = canvas.getContext('2d');
+      const img = cx.createImageData(W, H);
+      const uOff = W * H, vOff = uOff + (W * H) / 4, cw = W / 2;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const Y = yuv[y * W + x];
+        const ci = (y >> 1) * cw + (x >> 1);
+        const U = yuv[uOff + ci] - 128, V = yuv[vOff + ci] - 128;
+        const o = (y * W + x) * 4;
+        img.data[o] = Y + 1.402 * V;
+        img.data[o + 1] = Y - 0.344 * U - 0.714 * V;
+        img.data[o + 2] = Y + 1.772 * U;
+        img.data[o + 3] = 255;
+      }
+      let n = 0;
+      const draw = () => { cx.putImageData(img, 0, 0); cx.fillStyle = n++ % 2 ? '#000' : '#020202'; cx.fillRect(0, 0, 2, 2); };
+      draw();
+      setInterval(draw, 200);
+      return canvas.captureStream(5);
+    })();
+    return videoStreamP;
+  }
+  md.getUserMedia = async (c) => {
+    const tracks = [];
+    if (c && c.audio) tracks.push((await audioTrack()).clone());
+    if (c && c.video) tracks.push((await videoStream()).getVideoTracks()[0].clone());
+    return new MediaStream(tracks);
+  };
+})();`;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -222,6 +302,29 @@ async function runSingleCall(
       permissions: ['microphone', 'camera'],
     });
     const page = await context.newPage();
+    // HARNESS_SYNTH_MEDIA=1: on machines where Chromium's fake capture devices never start
+    // (getUserMedia hangs, e.g. no macOS mic/camera permission for the launching app), feed the
+    // shopper recording through Web Audio and the first video frame through a canvas instead.
+    if (process.env.HARNESS_SYNTH_MEDIA === '1') {
+      const frame = readFirstY4mFrame(opts.videoPath);
+      await page.route('**/__harness/audio.wav', (route) =>
+        route.fulfill({ path: opts.audioPath, contentType: 'audio/wav' }),
+      );
+      await page.route('**/__harness/frame.yuv', (route) =>
+        route.fulfill({ body: frame.data, contentType: 'application/octet-stream' }),
+      );
+      await page.addInitScript(buildSynthMediaScript(frame.width, frame.height));
+    }
+    // HARNESS_INTERNAL_TEST=1: tick the call page's "Internal testing" switch before the call.
+    if (process.env.HARNESS_INTERNAL_TEST === '1') {
+      await page.addInitScript(() => {
+        try {
+          localStorage.setItem('alice.internalTest', '1');
+        } catch {
+          // storage blocked
+        }
+      });
+    }
     // Record when the fake microphone starts so call logs can be lined up with the recording.
     await page.addInitScript(() => {
       const md = navigator.mediaDevices;

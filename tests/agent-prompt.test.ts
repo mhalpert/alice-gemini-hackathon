@@ -99,8 +99,8 @@ test('ALICE_SYSTEM_PROMPT word count is within 450 to 1480 words and avoids tabl
 test('ALICE_SYSTEM_PROMPT encodes waiting, bag, camera-off try-on, and weather guidance', () => {
   // 1. Waiting on slow tools: never silent, tell bit in own words, stop on result / shopper speech.
   assert.match(ALICE_SYSTEM_PROMPT, /pulling looks together/i);
-  assert.match(ALICE_SYSTEM_PROMPT, /at most one useful style question/i);
-  assert.match(ALICE_SYSTEM_PROMPT, /never leave silence while a slow tool works/i);
+  assert.match(ALICE_SYSTEM_PROMPT, /then stop; bits only come from working notes/i);
+  assert.match(ALICE_SYSTEM_PROMPT, /never leave long silence while a slow tool works/i);
   assert.match(ALICE_SYSTEM_PROMPT, /tell the bit naturally in your own words/i);
   assert.match(ALICE_SYSTEM_PROMPT, /never read it out word for word/i);
   assert.match(ALICE_SYSTEM_PROMPT, /never claim anything is ready/i);

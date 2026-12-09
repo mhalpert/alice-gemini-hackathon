@@ -52,7 +52,7 @@ async function handleOp(op: string, args: unknown): Promise<unknown> {
       const { personJpeg, outfit, opts } = (args ?? {}) as {
         personJpeg: Uint8Array | Buffer | null;
         outfit: Outfit;
-        opts?: { label?: string };
+        opts?: { label?: string; sim?: string[] };
       };
       return renderTryOn(personJpeg ?? null, outfit, opts);
     }
@@ -61,7 +61,7 @@ async function handleOp(op: string, args: unknown): Promise<unknown> {
       const { studio, outfit, opts } = (args ?? {}) as {
         studio: { path: string };
         outfit: Outfit;
-        opts: { setting: string; label?: string; prewarm?: boolean };
+        opts: { setting: string; label?: string; prewarm?: boolean; sim?: string[] };
       };
       return renderTryOnScene(studio, outfit, opts);
     }
@@ -70,7 +70,7 @@ async function handleOp(op: string, args: unknown): Promise<unknown> {
       const { still, outfit, opts } = (args ?? {}) as {
         still: { path: string };
         outfit: Outfit;
-        opts: { setting: string; label?: string; seconds?: number };
+        opts: { setting: string; label?: string; seconds?: number; sim?: string[] };
       };
       return renderTryOnVideo(still, outfit, opts);
     }

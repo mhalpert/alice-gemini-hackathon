@@ -4159,3 +4159,134 @@ test('pick_outfit caps at TWO sentences ending with "Want to see it on you?" and
   assert.match(showRes, /first words the reaction itself/i);
   assert.match(showRes, /zero lead-in/i);
 });
+
+test('pick gate: pick_outfit is held until the shopper speaks after the looks land', async () => {
+  const { page, calls } = createFakePage();
+  const logs: Array<{ ev: string; data?: Record<string, unknown> }> = [];
+  const state = createCallStateStore({ roomName: 'r-pickgate', log: () => {} });
+
+  const tools = createAgentTools({
+    room: 'r-pickgate',
+    log: (_room, ev, data) => logs.push({ ev, data }),
+    page,
+    state,
+    pickGate: true,
+    pickGateWaitMs: 30,
+    deps: makeFakeDeps(),
+  });
+
+  // Shopper talk before the looks exist does not count as choosing one.
+  state.recordShopperTurn('Dinner, two fifty.', 'u1');
+  await tools.set_department.execute({ department: 'men' }, fakeToolOpts('d1'));
+  const buildRes = await tools.build_outfits.execute(
+    { occasion: 'dinner', budget_usd: 250 },
+    fakeToolOpts('b1'),
+  );
+  assert.match(buildRes, /Never call pick_outfit until the shopper names a look/);
+
+  const held = await tools.pick_outfit.execute({ outfit: 1 }, fakeToolOpts('p1'));
+  assert.match(held, /^Held: no look was picked\./);
+  assert.equal(state.get().pickedLook, null, 'a held pick must not select a look');
+  assert.equal(calls.filter((c) => c.action === 'highlight').length, 0);
+  assert.ok(logs.some((l) => l.ev === 'pick_gate' && l.data?.blocked === true));
+
+  // Same call again right after the shopper answers must go through (no cached refusal).
+  state.recordShopperTurn('I like the first one.', 'u2');
+  const picked = await tools.pick_outfit.execute({ outfit: 1 }, fakeToolOpts('p2'));
+  assert.match(picked, /^Look 1 /);
+  assert.equal(state.get().pickedLook, 1);
+});
+
+test('pick gate: a shopper turn that lands just after the tool call still counts', async () => {
+  const { page } = createFakePage();
+  const state = createCallStateStore({ roomName: 'r-pickgate-late', log: () => {} });
+  const tools = createAgentTools({
+    room: 'r-pickgate-late',
+    log: () => {},
+    page,
+    state,
+    pickGate: true,
+    pickGateWaitMs: 400,
+    deps: makeFakeDeps(),
+  });
+  await tools.set_department.execute({ department: 'men' }, fakeToolOpts('d1'));
+  await tools.build_outfits.execute({ occasion: 'dinner', budget_usd: 250 }, fakeToolOpts('b1'));
+
+  setTimeout(() => state.recordShopperTurn('The second one.', 'u1'), 120);
+  const picked = await tools.pick_outfit.execute({ outfit: 2 }, fakeToolOpts('p1'));
+  assert.match(picked, /^Look 2 /);
+});
+
+test('pick gate: off by default and skipped in express mode', async () => {
+  const { page } = createFakePage();
+  const state = createCallStateStore({ roomName: 'r-pickgate-off', log: () => {} });
+  const tools = createAgentTools({ room: 'r-pickgate-off', log: () => {}, page, state, deps: makeFakeDeps() });
+  await tools.set_department.execute({ department: 'men' }, fakeToolOpts('d1'));
+  const buildRes = await tools.build_outfits.execute({ occasion: 'dinner', budget_usd: 250 }, fakeToolOpts('b1'));
+  assert.doesNotMatch(buildRes, /Never call pick_outfit/);
+  assert.match(await tools.pick_outfit.execute({ outfit: 1 }, fakeToolOpts('p1')), /^Look 1 /);
+
+  const { page: page2 } = createFakePage();
+  const state2 = createCallStateStore({ roomName: 'r-pickgate-express', log: () => {} });
+  const tools2 = createAgentTools({
+    room: 'r-pickgate-express', log: () => {}, page: page2, state: state2, pickGate: true, pickGateWaitMs: 30, deps: makeFakeDeps(),
+  });
+  await tools2.set_department.execute({ department: 'men' }, fakeToolOpts('d1'));
+  state2.dispatch({ type: 'set_express', express: true });
+  await tools2.build_outfits.execute({ occasion: 'dinner', budget_usd: 250 }, fakeToolOpts('b1'));
+  assert.match(await tools2.pick_outfit.execute({ outfit: 1 }, fakeToolOpts('p1')), /^Look 1 /);
+});
+
+test('answer gate: build_outfits is held while Alice\'s own question is unanswered', async () => {
+  const { page } = createFakePage();
+  const logs: Array<{ ev: string; data?: Record<string, unknown> }> = [];
+  const state = createCallStateStore({ roomName: 'r-answergate', log: () => {} });
+  const tools = createAgentTools({
+    room: 'r-answergate',
+    log: (_room, ev, data) => logs.push({ ev, data }),
+    page,
+    state,
+    answerGate: true,
+    pickGateWaitMs: 30,
+    deps: makeFakeDeps(),
+  });
+  await tools.set_department.execute({ department: 'men' }, fakeToolOpts('d1'));
+
+  // Alice: "...what's the budget for this beach haul?" then builds with a guessed budget.
+  state.recordShopperTurn('I need some gear for a beach vacation.', 'u1');
+  state.recordAliceQuestion();
+  const held = await tools.build_outfits.execute({ occasion: 'beach vacation', budget_usd: 200 }, fakeToolOpts('b1'));
+  assert.match(held, /^Held: build_outfits was not run\./);
+  assert.equal(state.get().looks.length, 0, 'nothing was built');
+  assert.ok(logs.some((l) => l.ev === 'answer_gate' && l.data?.tool === 'build_outfits'));
+
+  // The shopper answers; the same call now runs (the refusal is not cached).
+  state.recordShopperTurn("Let's say $500.", 'u2');
+  const built = await tools.build_outfits.execute({ occasion: 'beach vacation', budget_usd: 200 }, fakeToolOpts('b2'));
+  assert.match(built, /Built \d looks/);
+});
+
+test('answer gate: an answer that lands just after the call still lets it run; off by default', async () => {
+  const { page } = createFakePage();
+  const state = createCallStateStore({ roomName: 'r-answergate-late', log: () => {} });
+  const tools = createAgentTools({
+    room: 'r-answergate-late', log: () => {}, page, state, answerGate: true, pickGateWaitMs: 400, deps: makeFakeDeps(),
+  });
+  await tools.set_department.execute({ department: 'men' }, fakeToolOpts('d1'));
+  state.recordAliceQuestion();
+  setTimeout(() => state.recordShopperTurn('Five hundred.', 'u1'), 120);
+  assert.match(
+    await tools.build_outfits.execute({ occasion: 'dinner', budget_usd: 500 }, fakeToolOpts('b1')),
+    /Built \d looks/,
+  );
+
+  const { page: page2 } = createFakePage();
+  const state2 = createCallStateStore({ roomName: 'r-answergate-off', log: () => {} });
+  const tools2 = createAgentTools({ room: 'r-answergate-off', log: () => {}, page: page2, state: state2, deps: makeFakeDeps() });
+  await tools2.set_department.execute({ department: 'men' }, fakeToolOpts('d1'));
+  state2.recordAliceQuestion();
+  assert.match(
+    await tools2.build_outfits.execute({ occasion: 'dinner', budget_usd: 500 }, fakeToolOpts('b1')),
+    /Built \d looks/,
+  );
+});

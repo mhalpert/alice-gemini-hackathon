@@ -1588,11 +1588,18 @@ export function createAliceHandler(opts: AliceServerOptions = {}): RequestListen
 
         // The call page's Quiet / Noisy room switch; the agent reads it when the shopper joins.
         const roomMode = body.room_mode === 'quiet' || body.room_mode === 'noisy' ? body.room_mode : undefined;
+        // "Internal testing" switch on the call page: the agent turns off the avatar and fakes
+        // try-on images, scenes and video for this call. It can only switch paid work off.
+        const internalTest = body.internal_test === true;
+        const attributes: Record<string, string> = {
+          ...(roomMode ? { room_mode: roomMode } : {}),
+          ...(internalTest ? { internal_test: '1' } : {}),
+        };
         const at = new AccessToken(apiKey, apiSecret, {
           identity,
           name: displayName,
           ttl: TOKEN_TTL_SECONDS,
-          ...(roomMode ? { attributes: { room_mode: roomMode } } : {}),
+          ...(Object.keys(attributes).length > 0 ? { attributes } : {}),
         });
         at.addGrant({
           roomJoin: true,

@@ -34,6 +34,11 @@ export function mountCall(root, { handlers = {} } = {}) {
           <button type="button" role="radio" data-room-mode="noisy" aria-checked="false">Noisy room</button>
         </div>
         <p class="roommode__hint"></p>
+        <label class="internaltest" hidden>
+          <input type="checkbox" class="internaltest__box" aria-label="Internal testing: no avatar, fake try-on images, scenes and video">
+          <span>Internal testing</span>
+          <span class="internaltest__hint">No avatar · fake try-on images, scenes and video</span>
+        </label>
         <p class="call-start__status" role="status" aria-live="polite"></p>
       </div>
     </section>
@@ -101,6 +106,24 @@ export function mountCall(root, { handlers = {} } = {}) {
   let unsentTimer = 0;
   let micMeterStop = null;
   let roomMode = 'quiet'; // read from storage once the page is set up (see below)
+
+  // "Internal testing" switch: turns off the avatar and fakes try-on images, scenes and video for
+  // the next call, so test calls do not spend credits on them. Shown on this machine (localhost)
+  // or with ?internal=1 in the address; remembered between visits.
+  const INTERNAL_TEST_KEY = 'alice.internalTest';
+  const internalTestBox = root.querySelector('.internaltest__box');
+  const internalTestLabel = root.querySelector('.internaltest');
+  const internalTestAllowed =
+    /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) ||
+    new URLSearchParams(location.search).get('internal') === '1';
+  if (internalTestLabel && internalTestBox && internalTestAllowed) {
+    internalTestLabel.hidden = false;
+    try { internalTestBox.checked = localStorage.getItem(INTERNAL_TEST_KEY) === '1'; } catch { /* storage blocked */ }
+    internalTestBox.addEventListener('change', () => {
+      try { localStorage.setItem(INTERNAL_TEST_KEY, internalTestBox.checked ? '1' : '0'); } catch { /* storage blocked */ }
+    });
+  }
+  const internalTestOn = () => Boolean(internalTestAllowed && internalTestBox?.checked);
   const body = document.body;
 
   function setState(state) {
@@ -651,7 +674,11 @@ export function mountCall(root, { handlers = {} } = {}) {
     const res = await fetch('/api/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...(passcode ? { passcode } : {}), room_mode: roomMode }),
+      body: JSON.stringify({
+        ...(passcode ? { passcode } : {}),
+        room_mode: roomMode,
+        ...(internalTestOn() ? { internal_test: true } : {}),
+      }),
     });
     if (res.status === 401 || res.status === 403) return { needsPasscode: true };
     // 429: the hourly call limit is reached, or this visitor tried too many passcodes

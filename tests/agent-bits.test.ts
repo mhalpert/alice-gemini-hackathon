@@ -14,6 +14,7 @@ import {
 import {
   BUILD_OUTFITS_FILLER_DELAY_MS,
   DEFAULT_FILLER_FOLLOWUP_DELAY_MS,
+  FIRST_BIT_AFTER_SPEECH_MS,
   DEFAULT_FILLER_INITIAL_DELAY_MS,
   type FillerWorkingNoteParams,
   createToolFiller,
@@ -317,7 +318,7 @@ test('createToolFiller pauses while shopper or Alice speaks and disposes cleanly
   clock.advance(10_000);
   assert.equal(replies.length, 0);
 
-  // Shopper stops speaking; Alice answers, then stops -> 4s later bit #1 fires (via generateReply since no sendWorkingNote).
+  // Shopper stops speaking; Alice answers, then stops -> after a short beat bit #1 fires (via generateReply since no sendWorkingNote).
   filler.onUserStateChanged('listening');
   clock.advance(500);
   filler.onAgentStateChanged('speaking');
@@ -325,7 +326,7 @@ test('createToolFiller pauses while shopper or Alice speaks and disposes cleanly
   assert.equal(replies.length, 0);
 
   filler.onAgentStateChanged('listening');
-  clock.advance(DEFAULT_FILLER_FOLLOWUP_DELAY_MS - 1);
+  clock.advance(FIRST_BIT_AFTER_SPEECH_MS - 1);
   assert.equal(replies.length, 0);
   clock.advance(1);
   assert.equal(replies.length, 1);
@@ -508,4 +509,31 @@ test('build_outfits allows at most ONE long bit (>12 words) per build and starts
   clock.advance(20_000);
   assert.equal(workingNotes.length, 1, 'must never start a filler bit once tool result has arrived');
   assert.equal(replies.length, 2);
+});
+
+test('createToolFiller: a Kevin joke Alice tells herself counts as the bit, so no second Kevin bit follows', () => {
+  const clock = createFakeClock();
+  const replies: Array<{ instructions: string }> = [];
+  const logs: Array<{ ev: string; data?: Record<string, unknown> }> = [];
+  const filler = createToolFiller({
+    room: 'filler-selfbit',
+    initialAgentState: 'listening',
+    initialUserState: 'listening',
+    generateReply: (opts) => replies.push(opts),
+    log: (_room, ev, data) => logs.push({ ev, data }),
+    now: clock.now,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+  });
+  filler.onToolStart({ name: 'build_outfits', callId: 'b1', baseNote: 'Pulling looks.' });
+  filler.onAgentStateChanged('speaking');
+  filler.onAssistantMessage?.("I'm pulling looks together. Reminds me of my boyfriend Kevin and his fleece vest.");
+  filler.onAgentStateChanged('listening');
+  clock.advance(FIRST_BIT_AFTER_SPEECH_MS + 500);
+  assert.equal(replies.length, 0, 'no bit right after her own joke');
+  assert.ok(logs.some((l) => l.ev === 'filler_self_bit'));
+  // A later bit (if the wait goes on) must not be another Kevin one.
+  clock.advance(DEFAULT_FILLER_FOLLOWUP_DELAY_MS);
+  for (const r of replies) assert.doesNotMatch(r.instructions, /Kevin|boyfriend/i);
+  filler.dispose();
 });

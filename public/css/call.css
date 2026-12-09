@@ -476,6 +476,20 @@
 .roommode button[aria-checked='true'] { background: var(--c-ink); color: var(--c-ivory); }
 .roommode button:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
 .roommode__hint { margin: 6px 0 0; font-size: 0.72rem; opacity: 0.7; }
+.internaltest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 8px;
+  margin: 12px auto 0;
+  font: 500 0.72rem/1.3 var(--c-sans);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.internaltest[hidden] { display: none; }
+.internaltest__box { accent-color: var(--c-accent); margin: 0; }
+.internaltest__hint { flex-basis: 100%; text-align: center; font-weight: 400; opacity: 0.65; }
 .micpanel .roommode { margin: 2px 0 0; justify-self: start; }
 .micpanel .roommode__hint { margin-top: -4px; }
 

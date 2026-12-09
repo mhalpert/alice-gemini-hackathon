@@ -824,12 +824,20 @@ export interface CallStateStore {
   pushSummary(): string;
   recordShopperTurn(text: string, itemId?: string | null): void;
   getRecentShopperTurns(): readonly string[];
+  /** Count of distinct shopper turns heard so far in this call (never decreases). */
+  getShopperTurnCount(): number;
+  /** Alice finished a line that ends in a question; it stays open until the shopper speaks. */
+  recordAliceQuestion(): void;
+  /** True while Alice's latest question has had no shopper turn after it. */
+  hasOpenAliceQuestion(): boolean;
 }
 
 export function createCallStateStore(options: CallStateStoreOptions): CallStateStore {
   const logFn = options.log ?? calllog;
   let current = createInitialCallState(options.initial);
   const recentShopperTurns: Array<{ text: string; itemId?: string }> = [];
+  let shopperTurnCount = 0;
+  let aliceQuestionAtTurn: number | null = null;
 
   function pushSummary(): string {
     const text = summarize(current);
@@ -887,6 +895,7 @@ export function createCallStateStore(options: CallStateStoreOptions): CallStateS
     }
 
     recentShopperTurns.push({ text: clean, ...(cleanId ? { itemId: cleanId } : {}) });
+    shopperTurnCount += 1;
     if (recentShopperTurns.length > MAX_SHOPPER_TURNS) {
       recentShopperTurns.splice(0, recentShopperTurns.length - MAX_SHOPPER_TURNS);
     }
@@ -904,5 +913,10 @@ export function createCallStateStore(options: CallStateStoreOptions): CallStateS
     pushSummary,
     recordShopperTurn,
     getRecentShopperTurns,
+    getShopperTurnCount: () => shopperTurnCount,
+    recordAliceQuestion: () => {
+      aliceQuestionAtTurn = shopperTurnCount;
+    },
+    hasOpenAliceQuestion: () => aliceQuestionAtTurn !== null && shopperTurnCount === aliceQuestionAtTurn,
   };
 }

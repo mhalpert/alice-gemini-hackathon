@@ -8,9 +8,14 @@ cd "$(dirname "$0")/../.." || exit 1
 S=data/trial; mkdir -p $S
 E=.env.local
 export ALICE_AGENT_NAME=alice-trial-$label AVATAR=none
+# Scripted calls fake try-on images, scenes and videos unless told otherwise (no credits spent on them).
+# Real generation: ALICE_SIM_MEDIA=off scripts/trial/trial.sh ...
+export ALICE_SIM_MEDIA=${ALICE_SIM_MEDIA-all}
+# Optional extra env file loaded after .env.local, e.g. a free-tier key: TRIAL_ENV=.env.free
+EXTRA=${TRIAL_ENV:+--env-file=$TRIAL_ENV}
 [ "$think" != "-" ] && export ALICE_LIVE_THINKING=$think
-PORT=$port node --env-file=$E server.ts > $S/$label-web.log 2>&1 & web=$!
-ALICE_MODEL_LIVE=$model node --env-file=$E src/agent/worker.ts dev > $S/$label-agent.log 2>&1 & agent=$!
+PORT=$port node --env-file=$E $EXTRA server.ts > $S/$label-web.log 2>&1 & web=$!
+ALICE_MODEL_LIVE=$model node --env-file=$E $EXTRA src/agent/worker.ts dev > $S/$label-agent.log 2>&1 & agent=$!
 sleep 12
 node scripts/harness/run-call.ts --url http://localhost:$port --runs $runs ${audio:+--audio $audio} > $S/$label-harness.txt 2>&1
 echo "$label harness exit $?"

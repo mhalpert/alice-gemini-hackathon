@@ -17,6 +17,10 @@ import {
 export const DEFAULT_FILLER_INITIAL_DELAY_MS = 2_000;
 export const BUILD_OUTFITS_FILLER_DELAY_MS = 4_000;
 export const DEFAULT_FILLER_FOLLOWUP_DELAY_MS = 4_000;
+/** Quiet allowed after Alice's "pulling looks together" line before the first bit starts. */
+export const FIRST_BIT_AFTER_SPEECH_MS = 2_500;
+/** A line of Alice's own that is a Kevin bit. */
+const SELF_TOLD_BIT_RE = /\bKevin\b|\bmy (?:ai )?boyfriend\b/i;
 export const MAX_LONG_BITS_PER_BUILD = 1;
 
 export type FillerLogFn = (room: string, ev: string, data?: Record<string, unknown>) => void;
@@ -57,6 +61,8 @@ export interface ToolFiller {
   onToolResult(ev: { callId: string; name?: string; text?: string }): void;
   onAgentStateChanged(nextState: AgentStateValue): void;
   onUserStateChanged(nextState: string): void;
+  /** Alice finished a line; a Kevin/boyfriend joke of her own counts as this wait's bit. */
+  onAssistantMessage?(text: string): void;
   cancelAll(): void;
   dispose(): void;
   readonly isRunning: boolean;
@@ -128,6 +134,10 @@ export function createToolFiller(options: ToolFillerOptions): ToolFiller {
     const remainingInitial = Math.max(0, wait.startedAt + wait.initialDelayMs - nowFn());
     if (wait.bitsSent === 0 && !wait.sawSpeech) {
       return remainingInitial;
+    }
+    if (wait.bitsSent === 0) {
+      // She already said she is on it: give it a short beat, then fill.
+      return Math.min(followUpDelayMs, FIRST_BIT_AFTER_SPEECH_MS);
     }
     return Math.max(followUpDelayMs, remainingInitial);
   }
@@ -375,6 +385,18 @@ export function createToolFiller(options: ToolFillerOptions): ToolFiller {
         bitPicker.clearWait(key);
       }
       activeWaits.clear();
+    },
+
+    onAssistantMessage(text: string): void {
+      if (disposed || !SELF_TOLD_BIT_RE.test(text)) return;
+      bitPicker.noteThemeUsed?.('boyfriend');
+      for (const wait of activeWaits.values()) {
+        // She already filled the wait with her own joke: no second Kevin bit on top of it.
+        wait.bitsSent += 1;
+        wait.longBitsSent += 1;
+        wait.sawSpeech = true;
+        logFn(options.room, 'filler_self_bit', { tool: wait.tool, call_id: wait.callId });
+      }
     },
 
     onAgentStateChanged(nextState: AgentStateValue): void {

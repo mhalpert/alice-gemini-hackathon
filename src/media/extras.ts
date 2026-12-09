@@ -16,6 +16,7 @@ import {
   type TryOnExtraRender,
 } from './pure.ts';
 import { getGenAI, writeFileAtomic } from './shots.ts';
+import { isMediaSimulated, simulateScene, simulateVideo } from './sim.ts';
 
 const DEFAULT_SCENE_CAP_MS = 45_000;
 const DEFAULT_VIDEO_CAP_MS = 120_000;
@@ -66,11 +67,14 @@ function positiveEnvMs(name: string, fallback: number): number {
 export async function renderTryOnScene(
   studio: { path: string },
   outfit: Outfit,
-  opts: { setting: string; label?: string; prewarm?: boolean },
+  opts: { setting: string; label?: string; prewarm?: boolean; sim?: readonly string[] },
 ): Promise<TryOnExtraRender | null> {
   const t0 = Date.now();
   const capMs = positiveEnvMs('ALICE_TRYON_SCENE_CAP_MS', DEFAULT_SCENE_CAP_MS);
   const lookTag = outfit?.number ?? opts?.label ?? '?';
+  if (isMediaSimulated('scene', process.env, opts?.sim)) {
+    return simulateScene(studio, (opts?.setting || 'a stylish evening setting').trim());
+  }
 
   try {
     if (!studio?.path) return null;
@@ -187,12 +191,15 @@ interface VideoOutputBlock {
 export async function renderTryOnVideo(
   still: { path: string },
   outfit: Outfit,
-  opts: { setting: string; label?: string; seconds?: number },
+  opts: { setting: string; label?: string; seconds?: number; sim?: readonly string[] },
 ): Promise<TryOnExtraRender | null> {
   const t0 = Date.now();
   const capMs = positiveEnvMs('ALICE_TRYON_VIDEO_CAP_MS', DEFAULT_VIDEO_CAP_MS);
   const deadline = t0 + capMs;
   const lookTag = outfit?.number ?? opts?.label ?? '?';
+  if (isMediaSimulated('video', process.env, opts?.sim)) {
+    return simulateVideo();
+  }
 
   try {
     if (!still?.path) return null;

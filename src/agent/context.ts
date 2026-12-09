@@ -48,6 +48,8 @@ export function sendRealtimeContext(rtSession: unknown, text: string): boolean {
   return false;
 }
 
+export const MAX_CONTEXT_HOLD_MS = 60_000;
+
 function isHeldState(state: AgentStateValue): boolean {
   return state === 'speaking' || state === 'thinking';
 }
@@ -62,6 +64,7 @@ export class AppContextSender {
   private pending: Map<string, string> = new Map();
   private flushTimer: TimerHandle | null = null;
   private disposed = false;
+  private readonly holds: Map<string, TimerHandle> = new Map();
 
   constructor(options: AppContextSenderOptions) {
     this.sendFn = options.send;
@@ -89,15 +92,52 @@ export class AppContextSender {
       return;
     }
 
-    if (nextState === 'listening' && this.pending.size > 0 && this.flushTimer === null) {
+    if (
+      nextState === 'listening' &&
+      this.holds.size === 0 &&
+      this.pending.size > 0 &&
+      this.flushTimer === null
+    ) {
       this.scheduleFlush();
     }
+  }
+
+  /**
+   * Hold app-state messages back while a slow background tool is still working. On Gemini 4 Live a
+   * context message sent while Alice is idle and a tool call is pending makes her take an extra,
+   * unprompted turn (often repeating her last line). Held messages go out once every hold is
+   * released, or after `maxMs` as a safety net.
+   */
+  hold(key: string, maxMs = MAX_CONTEXT_HOLD_MS): void {
+    if (this.disposed) return;
+    const existing = this.holds.get(key);
+    if (existing) this.clearTimeoutFn(existing);
+    this.holds.set(
+      key,
+      this.setTimeoutFn(() => this.release(key), maxMs),
+    );
+    this.cancelFlushTimer();
+  }
+
+  release(key: string): void {
+    const timer = this.holds.get(key);
+    if (timer === undefined) return;
+    this.clearTimeoutFn(timer);
+    this.holds.delete(key);
+    if (this.disposed || this.holds.size > 0) return;
+    if (this.state === 'listening' && this.pending.size > 0 && this.flushTimer === null) {
+      this.scheduleFlush();
+    }
+  }
+
+  get holdCount(): number {
+    return this.holds.size;
   }
 
   send(kind: string, text: string): void {
     if (this.disposed) return;
 
-    if (isHeldState(this.state) || this.flushTimer !== null) {
+    if (isHeldState(this.state) || this.flushTimer !== null || this.holds.size > 0) {
       this.pending.set(kind, text);
       return;
     }
@@ -128,6 +168,8 @@ export class AppContextSender {
   dispose(): void {
     this.disposed = true;
     this.cancelFlushTimer();
+    for (const timer of this.holds.values()) this.clearTimeoutFn(timer);
+    this.holds.clear();
     this.pending.clear();
   }
 
@@ -135,7 +177,7 @@ export class AppContextSender {
     this.cancelFlushTimer();
     this.flushTimer = this.setTimeoutFn(() => {
       this.flushTimer = null;
-      if (this.disposed || isHeldState(this.state)) {
+      if (this.disposed || isHeldState(this.state) || this.holds.size > 0) {
         return;
       }
       this.flushNow();

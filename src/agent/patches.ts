@@ -64,6 +64,51 @@ export interface PatchResult {
   alreadyPatched: boolean;
 }
 
+/** Compact, secret-free description of one outbound Gemini Live event. Audio and video return null. */
+export function summarizeWireEvent(event: unknown): Record<string, unknown> | null {
+  if (!event || typeof event !== 'object') return null;
+  const ev = event as { type?: string; value?: Record<string, unknown> };
+  const value = (ev.value ?? {}) as Record<string, unknown>;
+  const clip = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').slice(0, 160);
+  if (ev.type === 'realtime_input') {
+    const out: Record<string, unknown> = { type: ev.type };
+    if (typeof value.text === 'string') out.text = clip(value.text);
+    if (value.activityStart) out.activity = 'start';
+    if (value.activityEnd) out.activity = 'end';
+    return Object.keys(out).length > 1 ? out : null;
+  }
+  if (ev.type === 'content') {
+    const turns = Array.isArray(value.turns) ? (value.turns as Array<Record<string, unknown>>) : [];
+    return {
+      type: ev.type,
+      turn_complete: value.turnComplete,
+      turns: turns.map((turn) => {
+        const parts = Array.isArray(turn.parts) ? (turn.parts as Array<Record<string, unknown>>) : [];
+        const text = parts.map((p) => (typeof p.text === 'string' ? p.text : p.inlineData ? '[media]' : '')).join(' ');
+        return { role: turn.role, text: clip(text) };
+      }),
+    };
+  }
+  if (ev.type === 'tool_response') {
+    const frs = Array.isArray(value.functionResponses)
+      ? (value.functionResponses as Array<Record<string, unknown>>)
+      : [];
+    return {
+      type: ev.type,
+      responses: frs.map((fr) => ({
+        name: fr.name,
+        scheduling: fr.scheduling,
+        will_continue: fr.willContinue === true,
+        // The plugin's automatic "still working" ack carries an empty response.
+        ...(fr.response && typeof fr.response === 'object' && Object.keys(fr.response).length === 0
+          ? { empty: true }
+          : {}),
+      })),
+    };
+  }
+  return { type: ev.type ?? 'unknown' };
+}
+
 export function applyRealtimeSessionPatches(
   rtSession: unknown,
   options: {
@@ -71,6 +116,8 @@ export function applyRealtimeSessionPatches(
     log?: PatchLogFn;
     errorLog?: (...args: unknown[]) => void;
     shouldSilenceToolResult?: (fr: FunctionResponseLike) => boolean;
+    /** Called with a summary of every non-audio event sent to Gemini (see summarizeWireEvent). */
+    onWireEvent?: (summary: Record<string, unknown>) => void;
   },
 ): PatchResult {
   const logFn = options.log ?? calllog;
@@ -155,9 +202,12 @@ export function applyRealtimeSessionPatches(
               : '';
         const isDuplicateRack =
           fr.name === 'show_rack' && /^Rack already shown\b/i.test(rawOutput.trim());
+        // A gate refused the call (e.g. pick gate): add it to context without cutting Alice off.
+        const isHeld = /^Held:/.test(rawOutput.trim());
         if (
           (typeof fr.name === 'string' && SILENT_TOOL_NAMES.has(fr.name)) ||
           isDuplicateRack ||
+          isHeld ||
           options.shouldSilenceToolResult?.(fr) === true
         ) {
           fr.scheduling = FunctionResponseScheduling.SILENT;
@@ -171,6 +221,25 @@ export function applyRealtimeSessionPatches(
       return result;
     };
     patched.push('getToolResultsForRealtime');
+  }
+
+  // Trial only: ALICE_DEBUG_WIRE=1 logs every non-audio event the agent sends to Gemini Live
+  // (`wire_out`), so an unexpected Alice turn can be traced back to what was sent just before it.
+  const debugWire = process.env.ALICE_DEBUG_WIRE === '1';
+  if ((debugWire || options.onWireEvent) && typeof target.sendClientEvent === 'function') {
+    const origSendClientEvent = target.sendClientEvent;
+    target.sendClientEvent = function (this: PatchableRealtimeSession, event: unknown) {
+      try {
+        const summary = summarizeWireEvent(event);
+        if (summary) {
+          if (debugWire) logFn(options.room, 'wire_out', summary);
+          options.onWireEvent?.(summary);
+        }
+      } catch {
+        // logging must never break the call
+      }
+      return (origSendClientEvent as (e: unknown) => unknown).call(this, event);
+    } as typeof target.sendClientEvent;
   }
 
   if (missing.length === 0) {

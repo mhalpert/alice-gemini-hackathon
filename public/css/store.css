@@ -636,6 +636,36 @@ img {
   pointer-events: auto;
 }
 
+/* Loader shown on a look card until its collage image is ready (live calls only). */
+.look-board-loader {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 250ms ease;
+}
+
+.look-board-loader-text {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 20px;
+  font-style: italic;
+  font-weight: 400;
+  color: var(--ink-muted);
+}
+
+.look-card-visual.is-collage-pending .look-board-loader {
+  opacity: 1;
+}
+
+.look-card-visual.is-collage-pending .look-pieces-grid {
+  visibility: hidden;
+}
+
 .look-board-img {
   width: 100%;
   height: 100%;

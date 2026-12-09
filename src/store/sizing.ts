@@ -29,6 +29,89 @@ export interface MatchSizeDetail {
   targetValue?: number;
   nearest?: string | null;
   soldOutReason?: string;
+  /** Bottoms sold only in waist sizes when the shopper gave a letter: the in-stock waists to offer. */
+  waistChoices?: string[];
+}
+
+/**
+ * Men's letter size → the waist range (inches) it usually means. Used to turn "large" into a
+ * two-option question ("36 or 38?") for trousers sold only in waist sizes. Brands differ, so this
+ * only ever suggests; the shopper picks.
+ */
+export const LETTER_TO_WAIST_RANGE: Readonly<Record<string, readonly [number, number]>> = {
+  XXS: [26, 28],
+  XS: [28, 29],
+  S: [30, 31],
+  M: [32, 34],
+  L: [36, 38],
+  XL: [38, 40],
+  '1X': [38, 40],
+  XXL: [40, 42],
+  '2X': [40, 42],
+  XXXL: [42, 44],
+  '3X': [42, 44],
+};
+
+function waistOfLabel(label: string): number | null {
+  const wx = parseWaistInseam(label);
+  if (wx) return wx.waist;
+  const m = /^\s*(?:W\s*)?(\d{2})(?:\s*(?:"|in|inch(?:es)?|W))?\s*$/i.exec(label);
+  return m ? Number(m[1]) : null;
+}
+
+/**
+ * For a letter size on a waist-sized bottom: up to two in-stock waist labels to offer, closest to
+ * the letter's usual range. Returns null when the size or labels do not fit this case.
+ */
+export function waistChoicesForLetter(
+  raw: string,
+  labels: readonly string[],
+  available?: readonly string[],
+): { letter: string; choices: string[] } | null {
+  const norm = normalizeSpokenSize(raw.trim());
+  const letter = norm ? toCanonicalLetter(norm) : null;
+  const range = letter ? LETTER_TO_WAIST_RANGE[letter] : undefined;
+  if (!letter || !range) return null;
+  if (labels.some((l) => toCanonicalLetter(normalizeSpokenSize(l) || l) !== null)) return null;
+  const waists = labels.map((l) => ({ label: l, waist: waistOfLabel(l) }));
+  if (waists.length === 0 || waists.some((w) => w.waist === null || w.waist < 24 || w.waist > 50)) return null;
+
+  const availSet = available ? new Set(available.map((l) => compact(l))) : null;
+  const inStock = waists.filter((w) => !availSet || availSet.has(compact(w.label)));
+  if (inStock.length === 0) return { letter, choices: [] };
+  const [lo, hi] = range;
+  const centre = (lo + hi) / 2;
+  const distance = (w: number) => (w >= lo && w <= hi ? 0 : Math.min(Math.abs(w - lo), Math.abs(w - hi)));
+  const ranked = [...inStock].sort(
+    (a, b) => distance(a.waist!) - distance(b.waist!) || Math.abs(a.waist! - centre) - Math.abs(b.waist! - centre),
+  );
+  const picked: string[] = [];
+  const seen = new Set<number>();
+  for (const w of ranked) {
+    if (seen.has(w.waist!) || distance(w.waist!) > 2) continue;
+    seen.add(w.waist!);
+    picked.push(w.label.trim());
+    if (picked.length === 2) break;
+  }
+  picked.sort((a, b) => waistOfLabel(a)! - waistOfLabel(b)!);
+  return { letter, choices: picked };
+}
+
+function letterWord(letter: string): string {
+  const words: Record<string, string> = { XXS: 'extra extra small', XS: 'extra small', S: 'small', M: 'medium', L: 'large', XL: 'extra large', XXL: 'double XL', XXXL: 'triple XL' };
+  return words[letter] ?? letter;
+}
+
+/** Reason text for Alice: a natural two-option question instead of a list of every size. */
+export function waistQuestionReason(letter: string, choices: readonly string[]): string {
+  const word = letterWord(letter);
+  if (choices.length === 0) return `${word} has no waist size in stock near it`;
+  const offer = choices.length === 1 ? choices[0] : `${choices[0]} or ${choices[1]}`;
+  const question =
+    choices.length === 1
+      ? `Since you said ${word}, I'd go with a ${choices[0]} waist in these. Does that work?`
+      : `Since you said ${word}, I'd go with a ${offer} waist in these. Which fits you better?`;
+  return `these come in waist sizes, not ${word}; ask exactly one question in your own words, like "${question}", then call add_to_bag again with the bottom size they choose (offer ${offer})`;
 }
 
 const NUMBER_WORDS: Record<string, number> = {
@@ -767,6 +850,18 @@ export function matchSizeDetail(
 
   const slotLower = (opts?.slot ?? '').trim().toLowerCase();
   const isShoes = slotLower === 'shoes' || slotLower === 'shoe';
+
+  // Letter size ("large") for trousers sold only in waist sizes: offer two likely waists.
+  if (slotLower === 'bottom' && opts?.gender !== 'women') {
+    const waist = waistChoicesForLetter(raw, labels, opts?.available ? Array.from(opts.available) : undefined);
+    if (waist) {
+      return {
+        label: null,
+        waistChoices: waist.choices,
+        soldOutReason: waistQuestionReason(waist.letter, waist.choices),
+      };
+    }
+  }
 
   // A waist measurement must never match a shoe size list
   if (isExplicitWaistInput(raw) && (isShoes || (slotLower !== 'bottom' && looksLikeShoeOnlyLabels(labels)))) {

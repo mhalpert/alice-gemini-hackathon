@@ -18,6 +18,7 @@ import {
   type TryOnCheck,
 } from './pure.ts';
 import { fetchImageBuffer, getGenAI, getProductShot, writeFileAtomic } from './shots.ts';
+import { isMediaSimulated, simulateTryOn } from './sim.ts';
 
 export interface TryOnResult {
   url: string;
@@ -255,12 +256,15 @@ export function buildTryOnPrompt(
 export async function renderTryOn(
   personJpeg: Uint8Array | Buffer | null,
   outfit: Outfit,
-  opts?: { label?: string },
+  opts?: { label?: string; sim?: readonly string[] },
 ): Promise<TryOnResult> {
   const t0 = Date.now();
   const rawPieces = Array.isArray(outfit?.pieces) ? outfit.pieces : [];
   if (rawPieces.length === 0) {
     throw new Error('outfit has no pieces');
+  }
+  if (isMediaSimulated('tryon', process.env, opts?.sim)) {
+    return simulateTryOn(personJpeg, outfit);
   }
 
   const sortedPieces = sortPiecesForTryOn(rawPieces);
