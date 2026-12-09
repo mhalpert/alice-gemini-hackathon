@@ -139,7 +139,7 @@ export function applyRealtimeSessionPatches(
       vertexai: boolean,
     ): ToolResultsLike | undefined {
       const result = origGetToolResultsForRealtime.call(this, ctx, vertexai);
-      if (vertexai || !result?.functionResponses) {
+      if (vertexai || !result?.functionResponses || process.env.ALICE_LIVE_NO_SCHEDULING === '1') {
         return result;
       }
 
@@ -202,7 +202,7 @@ export function sendInterimToolNote(
     name: params.name,
     response: { output: params.note },
     willContinue: true,
-    scheduling: FunctionResponseScheduling.WHEN_IDLE,
+    ...(process.env.ALICE_LIVE_NO_SCHEDULING === '1' ? {} : { scheduling: FunctionResponseScheduling.WHEN_IDLE }),
   };
 
   try {

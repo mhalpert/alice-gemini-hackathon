@@ -82,6 +82,7 @@ function parseCliArgs(argv: string[]): RunOptions | null {
   let runs = 1;
   let url = (process.env.HARNESS_URL || DEFAULT_URL).trim();
   let tailSec = DEFAULT_TAIL_SEC;
+  let audioPath = SHOPPER_WAV_PATH;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -96,6 +97,8 @@ function parseCliArgs(argv: string[]): RunOptions | null {
       }
     } else if (arg === '--url' && argv[i + 1]) {
       url = argv[++i]!.trim();
+    } else if (arg === '--audio' && argv[i + 1]) {
+      audioPath = argv[++i]!.trim();
     } else if (arg === '--tail' && argv[i + 1]) {
       tailSec = Number(argv[++i]);
       if (!Number.isFinite(tailSec) || tailSec < 0) {
@@ -108,7 +111,7 @@ function parseCliArgs(argv: string[]): RunOptions | null {
     url: url.replace(/\/+$/, ''),
     runs,
     tailSec,
-    audioPath: path.resolve(SHOPPER_WAV_PATH),
+    audioPath: path.resolve(audioPath),
     videoPath: path.resolve(SHOPPER_Y4M_PATH),
   };
 }
@@ -219,6 +222,17 @@ async function runSingleCall(
       permissions: ['microphone', 'camera'],
     });
     const page = await context.newPage();
+    // Record when the fake microphone starts so call logs can be lined up with the recording.
+    await page.addInitScript(() => {
+      const md = navigator.mediaDevices;
+      const orig = md.getUserMedia.bind(md);
+      md.getUserMedia = async (c?: MediaStreamConstraints) => {
+        const stream = await orig(c);
+        const w = window as unknown as { __audioStartMs?: number };
+        if (c?.audio && w.__audioStartMs === undefined) w.__audioStartMs = Date.now();
+        return stream;
+      };
+    });
 
     page.on('console', (msg) => {
       if (msg.type() === 'error') {
@@ -281,6 +295,17 @@ async function runSingleCall(
     const callDir = path.join(HARNESS_DIR, roomName);
     fs.mkdirSync(callDir, { recursive: true });
     const pageLogPath = path.join(callDir, 'page.log');
+    try {
+      const audioStartMs = await page.evaluate(
+        () => (window as unknown as { __audioStartMs?: number }).__audioStartMs ?? null,
+      );
+      fs.writeFileSync(
+        path.join(callDir, 'audio-start.json'),
+        JSON.stringify({ audioStartMs, audio: opts.audioPath }),
+      );
+    } catch {
+      // Alignment data is optional.
+    }
     const totalWaitSec = Math.ceil(audioDurationSec + opts.tailSec);
     const liveStartedMs = Date.now();
     const endAtMs = liveStartedMs + totalWaitSec * 1000;

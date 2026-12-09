@@ -50,6 +50,7 @@ import {
   sendInterimToolNote,
 } from './patches.ts';
 import { createToolResultNudger } from './nudge.ts';
+import { createBagClaimGuard } from './bagguard.ts';
 import { createOrderController } from './order.ts';
 import { createPageSender } from './page.ts';
 import { GREETING_INSTRUCTIONS, buildSystemPrompt } from './prompt.ts';
@@ -543,7 +544,13 @@ export default defineAgent({
         automaticActivityDetection: buildAutomaticActivityDetection(config.vad) as never,
       },
       toolBehavior: Behavior.NON_BLOCKING,
-      toolResponseScheduling: FunctionResponseScheduling.WHEN_IDLE,
+      ...(process.env.ALICE_LIVE_NO_SCHEDULING === '1'
+        ? {}
+        : { toolResponseScheduling: FunctionResponseScheduling.WHEN_IDLE }),
+      // Trial only: ALICE_LIVE_THINKING=MINIMAL|LOW|MEDIUM|HIGH sets Gemini 4 Live's thinking level.
+      ...(process.env.ALICE_LIVE_THINKING?.trim()
+        ? { thinkingConfig: { thinkingLevel: process.env.ALICE_LIVE_THINKING.trim().toUpperCase() as never } }
+        : {}),
     };
 
     const model = new google.realtime.RealtimeModel(modelOptions);
@@ -621,6 +628,23 @@ export default defineAgent({
       },
       log: calllog,
     });
+
+    // Trial: steps in when Alice says she is adding to the bag but no add_to_bag call follows.
+    const bagGuard =
+      process.env.ALICE_BAG_GUARD === '0'
+        ? null
+        : createBagClaimGuard({
+            room: roomName,
+            generateReply: (opts) => {
+              silenceCheckInRef?.onExternalReply();
+              return sessionRef?.generateReply(opts);
+            },
+            getKnownSizes: () =>
+              Object.entries(callState.get().sizes)
+                .map(([k, v]) => `${k}:${v}`)
+                .join(', '),
+            log: calllog,
+          });
 
     const revealSequencer = createRevealSequencer({
       room: roomName,
@@ -710,6 +734,7 @@ export default defineAgent({
           rackLineAlreadySpoken = false;
         }
         silenceCheckIn.onToolStart(ev.callId);
+        bagGuard?.onToolStart(ev.name);
         revealSequencer.onToolStart(ev.callId, ev.name);
       },
       onToolEnd: (ev) => {
@@ -766,6 +791,7 @@ export default defineAgent({
       walkthrough.onUserStateChanged(ev.newState);
       toolFiller.onUserStateChanged(ev.newState);
       silenceCheckIn.onUserStateChanged(ev.newState);
+      bagGuard?.onUserStateChanged(ev.newState);
       calllog(roomName, 'user_state', { old: ev.oldState, state: ev.newState });
     });
 
@@ -789,6 +815,7 @@ export default defineAgent({
           rackLineAlreadySpoken = true;
         }
         resultNudger.onAssistantMessage(text);
+        if (!ev.item.interrupted) bagGuard?.onAssistantMessage(text);
         revealSequencer.onAssistantMessage();
         silenceCheckIn.onAssistantMessage(text, { interrupted: ev.item.interrupted });
         repeatDetector.onAssistantMessage(text);
@@ -860,6 +887,7 @@ export default defineAgent({
       });
       toolAbort.abort();
       resultNudger.dispose();
+      bagGuard?.dispose();
       revealSequencer.dispose();
       walkthrough.dispose();
       toolFiller.dispose();
@@ -879,6 +907,7 @@ export default defineAgent({
       stopRoomModeWatch?.();
       toolAbort.abort();
       resultNudger.dispose();
+      bagGuard?.dispose();
       revealSequencer.dispose();
       walkthrough.dispose();
       toolFiller.dispose();
