@@ -4,15 +4,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
-import { callSimMedia, isMediaSimulated, setCallSimMedia, simulatedMediaKinds, simulateScene } from '../src/media/sim.ts';
+import { callSimMedia, isMediaSimulated, setCallSimMedia, simulateScene } from '../src/media/sim.ts';
 
-test('ALICE_SIM_MEDIA parsing: off by default, "all", and comma lists', () => {
-  assert.equal(simulatedMediaKinds({}).size, 0);
-  assert.equal(simulatedMediaKinds({ ALICE_SIM_MEDIA: 'off' }).size, 0);
-  assert.deepEqual([...simulatedMediaKinds({ ALICE_SIM_MEDIA: 'all' })].sort(), ['scene', 'tryon', 'video']);
-  assert.deepEqual([...simulatedMediaKinds({ ALICE_SIM_MEDIA: 'video, scene, bogus' })].sort(), ['scene', 'video']);
-  assert.equal(isMediaSimulated('tryon', { ALICE_SIM_MEDIA: 'video' }), false);
-  assert.equal(isMediaSimulated('video', { ALICE_SIM_MEDIA: 'video' }), true);
+test('a media request is simulated only when it asks for that kind', () => {
+  assert.equal(isMediaSimulated('tryon', null), false);
+  assert.equal(isMediaSimulated('tryon', []), false);
+  assert.equal(isMediaSimulated('tryon', ['tryon', 'scene']), true);
+  assert.equal(isMediaSimulated('video', ['tryon']), false);
 });
 
 test('simulateScene writes a labelled copy of the studio still without any model call', async () => {
@@ -35,13 +33,9 @@ test('simulateScene writes a labelled copy of the studio still without any model
   }
 });
 
-test('per-call simulation: internal testing fakes everything, and a request can ask for it', () => {
+test('per-call simulation: internal testing fakes everything, otherwise nothing', () => {
   setCallSimMedia('all');
-  assert.deepEqual(callSimMedia({}).sort(), ['scene', 'tryon', 'video']);
+  assert.deepEqual(callSimMedia().sort(), ['scene', 'tryon', 'video']);
   setCallSimMedia('none');
-  assert.deepEqual(callSimMedia({}), []);
-  assert.deepEqual(callSimMedia({ ALICE_SIM_MEDIA: 'video' }), ['video']);
-  assert.equal(isMediaSimulated('tryon', {}, ['tryon', 'scene']), true);
-  assert.equal(isMediaSimulated('video', {}, ['tryon']), false);
-  assert.equal(isMediaSimulated('video', {}, null), false);
+  assert.deepEqual(callSimMedia(), []);
 });

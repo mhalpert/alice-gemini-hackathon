@@ -72,7 +72,7 @@ export async function renderTryOnScene(
   const t0 = Date.now();
   const capMs = positiveEnvMs('ALICE_TRYON_SCENE_CAP_MS', DEFAULT_SCENE_CAP_MS);
   const lookTag = outfit?.number ?? opts?.label ?? '?';
-  if (isMediaSimulated('scene', process.env, opts?.sim)) {
+  if (isMediaSimulated('scene', opts?.sim)) {
     return simulateScene(studio, (opts?.setting || 'a stylish evening setting').trim());
   }
 
@@ -197,7 +197,7 @@ export async function renderTryOnVideo(
   const capMs = positiveEnvMs('ALICE_TRYON_VIDEO_CAP_MS', DEFAULT_VIDEO_CAP_MS);
   const deadline = t0 + capMs;
   const lookTag = outfit?.number ?? opts?.label ?? '?';
-  if (isMediaSimulated('video', process.env, opts?.sim)) {
+  if (isMediaSimulated('video', opts?.sim)) {
     return simulateVideo();
   }
 

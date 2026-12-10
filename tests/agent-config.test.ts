@@ -44,7 +44,6 @@ test('loadConfig reads and normalizes env overrides', () => {
     ALICE_AGENT_NAME: 'alice-dev',
     ALICE_MODEL_LIVE: 'gemini-3.1-flash-live-preview',
     GEMINI_VOICE: 'Achernar',
-    AVATAR: 'NONE',
     VISION: 'off',
     VISION_FRAME_MS: '2500',
     ALICE_NOISE_CANCEL: ' NC ',

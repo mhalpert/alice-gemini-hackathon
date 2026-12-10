@@ -104,13 +104,6 @@ function parseOptionalNonNegativeIntEnv(
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : defaultValue;
 }
 
-function parseAvatarMode(raw: string | undefined): AvatarMode {
-  if (raw === undefined || raw.trim() === '') return 'none';
-  const norm = raw.trim().toLowerCase();
-  if (norm === 'tavus' || norm === 'none') return norm;
-  return 'none';
-}
-
 function parseNoiseCancelMode(raw: string | undefined): NoiseCancelMode {
   if (raw === undefined || raw.trim() === '') return 'bvc';
   const norm = raw.trim().toLowerCase();
@@ -213,9 +206,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AgentConfig {
   const agentName = env.ALICE_AGENT_NAME?.trim() || 'alice';
   const modelLive = env.ALICE_MODEL_LIVE?.trim() || 'gemini-3.8-live';
   const geminiVoice = env.GEMINI_VOICE?.trim() || 'Aoede';
-  const avatar = parseAvatarMode(env.AVATAR);
   const tavusApiKey = env.TAVUS_API_KEY?.trim() || undefined;
   const tavusFaceId = env.TAVUS_FACE_ID?.trim() || undefined;
+  // The avatar runs whenever Tavus is configured. Each call can still switch it off with the call
+  // page's "Internal testing" switch (see worker.ts); there is no separate AVATAR setting.
+  const avatar: AvatarMode = tavusApiKey && tavusFaceId ? 'tavus' : 'none';
   const tavusPersonaId = env.TAVUS_PERSONA_ID?.trim() || undefined;
   const vision = parseBoolEnv(env.VISION, true);
   const visionFrameMs = parsePositiveIntEnv(env.VISION_FRAME_MS, 1000);

@@ -43,7 +43,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-test('config parsing: AVATAR and Tavus env vars normalize and default safely', () => {
+test('config parsing: the avatar is on exactly when Tavus is configured; values are trimmed', () => {
   const empty = loadConfig({});
   assert.equal(empty.avatar, 'none');
   assert.equal(empty.tavusApiKey, undefined);
@@ -51,7 +51,6 @@ test('config parsing: AVATAR and Tavus env vars normalize and default safely', (
   assert.equal(empty.tavusPersonaId, undefined);
 
   const valid = loadConfig({
-    AVATAR: '  TAVUS  ',
     TAVUS_API_KEY: '  tk-secret-1  ',
     TAVUS_FACE_ID: '  r12345  ',
     TAVUS_PERSONA_ID: '  p67890  ',
@@ -61,57 +60,31 @@ test('config parsing: AVATAR and Tavus env vars normalize and default safely', (
   assert.equal(valid.tavusFaceId, 'r12345');
   assert.equal(valid.tavusPersonaId, 'p67890');
 
-  const invalidAvatar = loadConfig({
-    AVATAR: 'hologram',
-    TAVUS_API_KEY: '   ',
-    TAVUS_FACE_ID: '',
-    TAVUS_PERSONA_ID: '   ',
-  });
-  assert.equal(invalidAvatar.avatar, 'none');
-  assert.equal(invalidAvatar.tavusApiKey, undefined);
-  assert.equal(invalidAvatar.tavusFaceId, undefined);
-  assert.equal(invalidAvatar.tavusPersonaId, undefined);
+  // An old AVATAR setting is ignored: Tavus keys decide.
+  assert.equal(loadConfig({ AVATAR: 'none', TAVUS_API_KEY: 'k', TAVUS_FACE_ID: 'f' }).avatar, 'tavus');
+  assert.equal(loadConfig({ AVATAR: 'tavus' }).avatar, 'none');
+
+  const blank = loadConfig({ TAVUS_API_KEY: '   ', TAVUS_FACE_ID: '', TAVUS_PERSONA_ID: '   ' });
+  assert.equal(blank.avatar, 'none');
+  assert.equal(blank.tavusApiKey, undefined);
+  assert.equal(blank.tavusFaceId, undefined);
+  assert.equal(blank.tavusPersonaId, undefined);
 });
 
-test('resolveTavusConfig enables avatar only when AVATAR=tavus, TAVUS_API_KEY, and TAVUS_FACE_ID are all present', () => {
-  // AVATAR=none with credentials -> disabled, not requested
+test('resolveTavusConfig enables the avatar only when TAVUS_API_KEY and TAVUS_FACE_ID are both present', () => {
+  assert.deepEqual(resolveTavusConfig(loadConfig({})), { enabled: false, requested: false });
+  assert.deepEqual(resolveTavusConfig(loadConfig({ TAVUS_FACE_ID: 'face-1' })), { enabled: false, requested: false });
+  assert.deepEqual(resolveTavusConfig(loadConfig({ TAVUS_API_KEY: 'key-1' })), { enabled: false, requested: false });
+
+  // A call that ticks "Internal testing" passes avatar: 'none' even with Tavus configured.
   assert.deepEqual(
-    resolveTavusConfig(
-      loadConfig({
-        AVATAR: 'none',
-        TAVUS_API_KEY: 'key-1',
-        TAVUS_FACE_ID: 'face-1',
-      }),
-    ),
+    resolveTavusConfig({ ...loadConfig({ TAVUS_API_KEY: 'key-1', TAVUS_FACE_ID: 'face-1' }), avatar: 'none' }),
     { enabled: false, requested: false },
   );
 
-  // AVATAR=tavus missing both key and face id
-  const missingBoth = resolveTavusConfig(loadConfig({ AVATAR: 'tavus' }));
-  assert.equal(missingBoth.enabled, false);
-  assert.equal(missingBoth.requested, true);
-  assert.match(missingBoth.missingReason ?? '', /TAVUS_API_KEY.*TAVUS_FACE_ID/);
-
-  // AVATAR=tavus missing key only
-  const missingKey = resolveTavusConfig(
-    loadConfig({ AVATAR: 'tavus', TAVUS_FACE_ID: 'face-1' }),
-  );
-  assert.equal(missingKey.enabled, false);
-  assert.equal(missingKey.requested, true);
-  assert.match(missingKey.missingReason ?? '', /TAVUS_API_KEY/);
-
-  // AVATAR=tavus missing face id only
-  const missingFace = resolveTavusConfig(
-    loadConfig({ AVATAR: 'tavus', TAVUS_API_KEY: 'key-1' }),
-  );
-  assert.equal(missingFace.enabled, false);
-  assert.equal(missingFace.requested, true);
-  assert.match(missingFace.missingReason ?? '', /TAVUS_FACE_ID/);
-
-  // All three present without persona id -> enabled, personaId omitted
+  // Both present without persona id -> enabled, personaId omitted
   const enabledNoPersona = resolveTavusConfig(
     loadConfig({
-      AVATAR: 'tavus',
       TAVUS_API_KEY: 'key-1',
       TAVUS_FACE_ID: 'face-1',
     }),
@@ -127,7 +100,6 @@ test('resolveTavusConfig enables avatar only when AVATAR=tavus, TAVUS_API_KEY, a
   // All three present with optional persona id -> enabled with personaId
   const enabledWithPersona = resolveTavusConfig(
     loadConfig({
-      AVATAR: 'tavus',
       TAVUS_API_KEY: 'key-1',
       TAVUS_FACE_ID: 'face-1',
       TAVUS_PERSONA_ID: 'persona-9',
@@ -142,21 +114,23 @@ test('resolveTavusConfig enables avatar only when AVATAR=tavus, TAVUS_API_KEY, a
   });
 });
 
-test('startTavusAvatar skips avatar when AVATAR=none or settings are incomplete', async () => {
+test('startTavusAvatar skips the avatar for internal-testing calls or incomplete settings', async () => {
   const { logs, log } = makeLogCollector();
   const warnings: string[] = [];
   let createCalls = 0;
 
   const session: SessionAudioOutputLike = { output: { audio: null } };
 
-  // 1) AVATAR=none -> silent no-op, audioEnabled stays true
+  // 1) Internal-testing call (avatar forced to none) -> silent no-op, audioEnabled stays true
   const noneHandle = await startTavusAvatar({
     roomName: 'room-none',
-    config: loadConfig({
-      AVATAR: 'none',
-      TAVUS_API_KEY: 'secret-key',
-      TAVUS_FACE_ID: 'face-1',
-    }),
+    config: {
+      ...loadConfig({
+        TAVUS_API_KEY: 'secret-key',
+        TAVUS_FACE_ID: 'face-1',
+      }),
+      avatar: 'none',
+    },
     session,
     room: {},
     createAvatarSession: () => {
@@ -173,13 +147,15 @@ test('startTavusAvatar skips avatar when AVATAR=none or settings are incomplete'
   assert.equal(logs.length, 0);
   assert.equal(warnings.length, 0);
 
-  // 2) AVATAR=tavus missing TAVUS_FACE_ID -> logs fallback, never calls avatar factory, audioEnabled true
+  // 2) Avatar requested but TAVUS_FACE_ID missing -> logs fallback, never calls avatar factory, audioEnabled true
   const partialHandle = await startTavusAvatar({
     roomName: 'room-partial',
-    config: loadConfig({
-      AVATAR: 'tavus',
-      TAVUS_API_KEY: 'secret-key',
-    }),
+    config: {
+      ...loadConfig({
+        TAVUS_API_KEY: 'secret-key',
+      }),
+      avatar: 'tavus',
+    },
     session,
     room: {},
     createAvatarSession: () => {
@@ -227,7 +203,6 @@ test('startTavusAvatar success turns agent room audio off, tags conversation nam
   const handle = await startTavusAvatar({
     roomName: 'alice-room-42',
     config: loadConfig({
-      AVATAR: 'tavus',
       TAVUS_API_KEY: 'super-secret-tavus-key',
       TAVUS_FACE_ID: 'r-face-42',
       TAVUS_PERSONA_ID: 'p-persona-7',
@@ -339,7 +314,6 @@ test('startTavusAvatar timeout resets agent audio to null, ends partial conversa
   const handle = await startTavusAvatar({
     roomName: 'room-timeout',
     config: loadConfig({
-      AVATAR: 'tavus',
       TAVUS_API_KEY: 'very-secret-key-xyz',
       TAVUS_FACE_ID: 'face-slow',
     }),
@@ -409,7 +383,6 @@ test('startTavusAvatar failure redacts API key from call log and falls back to v
   const handle = await startTavusAvatar({
     roomName: 'room-err',
     config: loadConfig({
-      AVATAR: 'tavus',
       TAVUS_API_KEY: secretKey,
       TAVUS_FACE_ID: 'face-bad',
     }),
@@ -465,7 +438,6 @@ test('mid-call avatar disconnect falls back to agent audio output without ending
   const handle = await startTavusAvatar({
     roomName: 'room-drop',
     config: loadConfig({
-      AVATAR: 'tavus',
       TAVUS_API_KEY: 'secret-drop-key',
       TAVUS_FACE_ID: 'face-1',
     }),

@@ -7,10 +7,10 @@ label=$1; port=$2; model=$3; think=$4; runs=$5; audio=$6
 cd "$(dirname "$0")/../.." || exit 1
 S=data/trial; mkdir -p $S
 E=.env.local
-export ALICE_AGENT_NAME=alice-trial-$label AVATAR=none
-# Scripted calls fake try-on images, scenes and videos unless told otherwise (no credits spent on them).
-# Real generation: ALICE_SIM_MEDIA=off scripts/trial/trial.sh ...
-export ALICE_SIM_MEDIA=${ALICE_SIM_MEDIA-all}
+export ALICE_AGENT_NAME=alice-trial-$label
+# Scripted calls tick the call page's "Internal testing" switch: no Tavus avatar, and fake try-on
+# images, scenes and video (no credits spent on them). Real ones: HARNESS_INTERNAL_TEST=0 scripts/trial/trial.sh ...
+export HARNESS_INTERNAL_TEST=${HARNESS_INTERNAL_TEST-1}
 # Optional extra env file loaded after .env.local, e.g. a free-tier key: TRIAL_ENV=.env.free
 EXTRA=${TRIAL_ENV:+--env-file=$TRIAL_ENV}
 [ "$think" != "-" ] && export ALICE_LIVE_THINKING=$think

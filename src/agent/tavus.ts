@@ -418,7 +418,7 @@ export async function startTavusAvatar(params: {
   }
   if (!resolved.enabled || !resolved.apiKey || !resolved.faceId) {
     const reason = resolved.missingReason ?? 'incomplete tavus configuration';
-    warnFn(`[alice] AVATAR=tavus skipped (${reason}); running voice-only.`);
+    warnFn(`[alice] Tavus avatar skipped (${reason}); running voice-only.`);
     logFn(roomName, 'tavus', { stage: 'fallback', reason });
     return createInactiveHandle();
   }

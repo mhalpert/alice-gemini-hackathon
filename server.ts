@@ -548,7 +548,9 @@ function isTrustProxyEnabled(env: Record<string, string | undefined>): boolean {
 function parseMaxActiveCalls(env: Record<string, string | undefined>): number | null {
   const raw = env.ALICE_MAX_ACTIVE_CALLS;
   if (raw === undefined) {
-    return env.AVATAR?.trim().toLowerCase() === 'tavus' ? 1 : null;
+    // One call at a time by default when the Tavus avatar is configured (it runs on every call
+    // that does not tick "Internal testing").
+    return env.TAVUS_API_KEY?.trim() && env.TAVUS_FACE_ID?.trim() ? 1 : null;
   }
   const trimmed = raw.trim();
   if (!trimmed) return null;

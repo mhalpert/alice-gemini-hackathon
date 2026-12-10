@@ -1,9 +1,6 @@
-// Simulated media for test calls: stand-ins for the paid try-on image, scene image and video
-// generation, built locally from images we already have. Nothing here calls a Google model.
-//
-// ALICE_SIM_MEDIA=all            simulate try-on, scene and video
-// ALICE_SIM_MEDIA=video,scene    simulate only those (comma list of tryon | scene | video)
-// unset / empty                  real generation (production default)
+// Simulated media for "Internal testing" calls: stand-ins for the paid try-on image, scene image
+// and video generation, built locally from images we already have. Nothing here calls a Google
+// model. Whether a request is simulated is decided per call (simflags.ts).
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -21,7 +18,7 @@ import {
 } from './pure.ts';
 import { fetchImageBuffer, writeFileAtomic } from './shots.ts';
 
-export { callSimMedia, isMediaSimulated, setCallSimMedia, simulatedMediaKinds, type SimMediaKind } from './simflags.ts';
+export { callSimMedia, isMediaSimulated, setCallSimMedia, type SimMediaKind } from './simflags.ts';
 
 /** Short pause so the page and Alice see the same "rendering → ready" sequence as real calls. */
 const SIM_DELAY_MS = 1_500;

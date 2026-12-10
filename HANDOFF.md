@@ -17,8 +17,10 @@ Mike says otherwise.
 
 - **Do not deploy and do not merge to `main` without Mike's explicit yes.** `main` auto-deploys
   both EasyPanel services (`podsized/alice-web`, `podsized/alice-agent`).
-- **Keep the avatar off in this round**: always run with `AVATAR=none` so no Tavus credits are spent.
-  Gemini Live only needs the audio and camera; the avatar is a separate paid service.
+- **Spend nothing on test calls**: tick **Internal testing** on the call card (shown on localhost or
+  with `?internal=1`). That call gets no Tavus avatar and simulated try-on images, scenes and video.
+  It is the only control: the old `AVATAR` setting is gone, and the avatar runs on any call with the
+  switch off whenever `TAVUS_API_KEY` and `TAVUS_FACE_ID` are set. Scripted calls tick it by default.
 - **Always use a separate agent name locally**: `.env.local` points at the *same LiveKit project as
   production* and production's agent is named `alice`. A local agent started without
   `ALICE_AGENT_NAME=alice-trial-<something>` (on both the server and the agent) will take real
@@ -48,8 +50,8 @@ This branch adds, as trial-only work:
 Live call by hand (what Mike wants to do next), two terminals:
 
 ```bash
-ALICE_AGENT_NAME=alice-trial-mini AVATAR=none PORT=3000 node --env-file=.env.local server.ts
-ALICE_AGENT_NAME=alice-trial-mini AVATAR=none ALICE_MODEL_LIVE=gemini-4-live node --env-file=.env.local src/agent/worker.ts dev
+ALICE_AGENT_NAME=alice-trial-mini PORT=3000 node --env-file=.env.local server.ts
+ALICE_AGENT_NAME=alice-trial-mini ALICE_MODEL_LIVE=gemini-4-live node --env-file=.env.local src/agent/worker.ts dev
 ```
 
 Then open http://localhost:3000 on this machine and press Talk. If it asks for a passcode, it is

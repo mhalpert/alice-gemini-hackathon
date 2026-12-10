@@ -4312,7 +4312,7 @@ describe('POST /api/token active-call limit (ALICE_MAX_ACTIVE_CALLS)', () => {
     );
   });
 
-  it('caches LiveKit lookup for 2 s, fails open on error or >1.5 s timeout, honors AVATAR=tavus default, and supports limit 2', async () => {
+  it('caches LiveKit lookup for 2 s, fails open on error or >1.5 s timeout, defaults to 1 when Tavus is configured, and supports limit 2', async () => {
     let nowMs = 30_000_000;
     let listRoomCalls = 0;
     let mode: 'ok' | 'throw' | 'hang' = 'ok';
@@ -4338,7 +4338,7 @@ describe('POST /api/token active-call limit (ALICE_MAX_ACTIVE_CALLS)', () => {
         },
       },
       async (srvPort) => {
-        // 1. Limit unset and AVATAR not tavus -> lookup NEVER called
+        // 1. Limit unset and Tavus not configured -> lookup NEVER called
         const noLimit1 = await requestServer({
           scheme: 'http',
           port: srvPort,
@@ -4352,8 +4352,9 @@ describe('POST /api/token active-call limit (ALICE_MAX_ACTIVE_CALLS)', () => {
         assert.equal(noLimit1.status, 200);
         assert.equal(listRoomCalls, 0);
 
-        // 2. Limit unset and AVATAR=tavus -> limit defaults to 1; 5 requests in 1 s make ONLY 1 LiveKit lookup (Addendum D)
-        env.AVATAR = 'tavus';
+        // 2. Limit unset and Tavus configured -> limit defaults to 1; 5 requests in 1 s make ONLY 1 LiveKit lookup (Addendum D)
+        env.TAVUS_API_KEY = 'tavus-key';
+        env.TAVUS_FACE_ID = 'face-1';
         for (let i = 0; i < 5; i += 1) {
           nowMs += 150;
           const res = await requestServer({

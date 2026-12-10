@@ -263,7 +263,7 @@ export async function renderTryOn(
   if (rawPieces.length === 0) {
     throw new Error('outfit has no pieces');
   }
-  if (isMediaSimulated('tryon', process.env, opts?.sim)) {
+  if (isMediaSimulated('tryon', opts?.sim)) {
     return simulateTryOn(personJpeg, outfit);
   }
 

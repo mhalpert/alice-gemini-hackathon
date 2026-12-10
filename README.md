@@ -25,7 +25,9 @@ link works only while that laptop is up.
 Nothing in the call is typed unless you want it to be. For loud rooms there is noise
 cancellation on your audio, a "Type instead" box and a mute key. While a slow step runs,
 Alice keeps talking in short lines, and she checks in if you go quiet. A video face for
-Alice is optional (`AVATAR=tavus`) and off by default.
+Alice runs when Tavus is configured (`TAVUS_API_KEY` and `TAVUS_FACE_ID`). The call page's
+"Internal testing" switch (on localhost, or with `?internal=1`) turns the face and the paid try-on
+images, scenes and video off for that call.
 
 Without a call the page is still a store: choose an occasion from the dropdown or search for
 one, add a ready-made look to the bag in your sizes, remove pieces, and check out at the store.
