@@ -260,7 +260,7 @@
           }
         },
         {
-          "name": "Classic Navy Suit",
+          "name": "Olive and Navy Professional",
           "score": 4,
           "presentable": false,
           "issues": [
@@ -285,7 +285,7 @@
       "set_built_at": 24306,
       "outfits": [
         {
-          "name": "Midnight Navy Satin",
+          "name": "Bronze Chocolate Glow",
           "score": 8,
           "presentable": true,
           "issues": [],
@@ -319,7 +319,7 @@
           }
         },
         {
-          "name": "Emerald Evening",
+          "name": "Emerald Tortoise Elegance",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -357,7 +357,7 @@
       "set_built_at": 61477,
       "outfits": [
         {
-          "name": "Sleek Black Monochrome",
+          "name": "Grey and Black Contrast",
           "score": 2,
           "presentable": false,
           "issues": [
@@ -769,7 +769,7 @@
       "set_built_at": 34084,
       "outfits": [
         {
-          "name": "Navy & Burgundy",
+          "name": "Heather & Navy",
           "score": 8,
           "presentable": true,
           "issues": [
@@ -791,7 +791,7 @@
           }
         },
         {
-          "name": "Charcoal & Crisp White",
+          "name": "Taupe & Ultrasoft White",
           "score": 5,
           "presentable": false,
           "issues": [
@@ -878,7 +878,7 @@
           }
         },
         {
-          "name": "Desert Boho",
+          "name": "City Desert Edge",
           "score": 4,
           "presentable": false,
           "issues": [
@@ -892,7 +892,7 @@
           }
         },
         {
-          "name": "Utility",
+          "name": "Desert Chic",
           "score": 4,
           "presentable": false,
           "issues": [
@@ -916,7 +916,7 @@
       "set_built_at": 58506,
       "outfits": [
         {
-          "name": "Olive & Espresso",
+          "name": "Olive & Green",
           "score": 8,
           "presentable": true,
           "issues": [],
@@ -980,14 +980,14 @@
       "set_built_at": 39524,
       "outfits": [
         {
-          "name": "Desert Dust",
+          "name": "Midnight Dust",
           "score": 8,
           "presentable": true,
           "issues": [],
           "weak_piece": null
         },
         {
-          "name": "Warm Desert Camp",
+          "name": "Desert Camo Camp",
           "score": 7,
           "presentable": true,
           "issues": [
@@ -1000,7 +1000,7 @@
           }
         },
         {
-          "name": "Desert Denim",
+          "name": "Midnight Canyon",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -1133,7 +1133,7 @@
           }
         },
         {
-          "name": "Faux Leather Edge",
+          "name": "Trench Texture Mix",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -1146,7 +1146,7 @@
           }
         },
         {
-          "name": "Crimson Velvet",
+          "name": "Tortoise Velvet Nights",
           "score": 5,
           "presentable": false,
           "issues": [
@@ -1185,7 +1185,7 @@
       "set_built_at": 38545,
       "outfits": [
         {
-          "name": "Burgundy Knit & Black",
+          "name": "Burgundy Knit & Brown",
           "score": 8,
           "presentable": true,
           "issues": [],
@@ -1279,7 +1279,7 @@
           }
         },
         {
-          "name": "Burgundy & Khaki",
+          "name": "Heather & Khaki",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -1452,7 +1452,7 @@
       "set_built_at": 48022,
       "outfits": [
         {
-          "name": "Satin",
+          "name": "Cowboy",
           "score": 8,
           "presentable": true,
           "issues": [],
@@ -1466,7 +1466,7 @@
           "weak_piece": null
         },
         {
-          "name": "Olive Club Bomber",
+          "name": "Gold Accent Olive Club Look",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -1524,7 +1524,7 @@
           "weak_piece": null
         },
         {
-          "name": "Cozy Vest",
+          "name": "Navy Coastal Chill",
           "score": 7,
           "presentable": true,
           "issues": [
@@ -1667,7 +1667,7 @@
       "set_built_at": 23592,
       "outfits": [
         {
-          "name": "Warm Earth Stroll",
+          "name": "Taupe Track Market Stroll",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -1718,7 +1718,7 @@
       "set_built_at": 22936,
       "outfits": [
         {
-          "name": "Crisp Navy Layers",
+          "name": "Camo & Crisp Layers",
           "score": 4,
           "presentable": false,
           "issues": [
@@ -1731,7 +1731,7 @@
           }
         },
         {
-          "name": "Autumn Earth Tones",
+          "name": "Urban Monochrome Stroll",
           "score": 4,
           "presentable": false,
           "issues": [
@@ -1769,7 +1769,7 @@
       "set_built_at": 21631,
       "outfits": [
         {
-          "name": "Burgundy Varsity Street",
+          "name": "Brass Street Tailored",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -1790,7 +1790,7 @@
           "weak_piece": null
         },
         {
-          "name": "Muted Earth Tones",
+          "name": "Midnight Urban",
           "score": 4,
           "presentable": false,
           "issues": [
@@ -1829,7 +1829,7 @@
           }
         },
         {
-          "name": "Monochrome Charcoal Quilted Look",
+          "name": "Taupe Windbreaker Street Stroll",
           "score": 8,
           "presentable": true,
           "issues": [],
@@ -2010,7 +2010,7 @@
           }
         },
         {
-          "name": "Burgundy Sweater Dress",
+          "name": "Burgundy Sweater Dress and Denim Jacket",
           "score": 3,
           "presentable": false,
           "issues": [
@@ -2062,7 +2062,7 @@
           }
         },
         {
-          "name": "Tan Utility Layers",
+          "name": "Canvas Utility Slim",
           "score": 7,
           "presentable": true,
           "issues": [
@@ -2075,7 +2075,7 @@
           }
         },
         {
-          "name": "Denim & Puffer",
+          "name": "Indigo & Puffer",
           "score": 4,
           "presentable": false,
           "issues": [
@@ -2166,7 +2166,7 @@
           "weak_piece": null
         },
         {
-          "name": "Olive & Cream",
+          "name": "Black & Brown Rhythm",
           "score": 5,
           "presentable": false,
           "issues": [
@@ -2191,7 +2191,7 @@
       "set_built_at": 22996,
       "outfits": [
         {
-          "name": "Grey Crewneck Casual",
+          "name": "Gold Accent Minimalist Chic",
           "score": 8,
           "presentable": true,
           "issues": [],
@@ -2244,7 +2244,7 @@
           }
         },
         {
-          "name": "Earthy Olive Cargo",
+          "name": "Earthy Khaki Cargo",
           "score": 4,
           "presentable": false,
           "issues": [
@@ -2289,7 +2289,7 @@
           "weak_piece": null
         },
         {
-          "name": "Minimalist Flight Layer",
+          "name": "Sleek Transit Layer",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -2304,7 +2304,7 @@
           }
         },
         {
-          "name": "Navy Travel Smart",
+          "name": "Grey and Navy Transit",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -2604,7 +2604,7 @@
           }
         },
         {
-          "name": "Sleek Camel & Black",
+          "name": "Khaki & Camel Evening",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -2842,7 +2842,7 @@
       "set_built_at": 28148,
       "outfits": [
         {
-          "name": "Olive and Cream",
+          "name": "Olive, Cream, and Gold",
           "score": 8,
           "presentable": true,
           "issues": [],
@@ -2920,14 +2920,14 @@
           "weak_piece": null
         },
         {
-          "name": "Camel & Cream Knit",
+          "name": "Black & Camel Knit",
           "score": 8,
           "presentable": true,
           "issues": [],
           "weak_piece": null
         },
         {
-          "name": "Grey & Hunter",
+          "name": "Hunter & Blush",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -3016,7 +3016,7 @@
           "weak_piece": null
         },
         {
-          "name": "Espresso Night",
+          "name": "Slate Espresso",
           "score": 5,
           "presentable": false,
           "issues": [
@@ -3053,7 +3053,7 @@
           }
         },
         {
-          "name": "Smoky Satin",
+          "name": "Agave Lounge",
           "score": 8,
           "presentable": true,
           "issues": [],
@@ -3096,7 +3096,7 @@
           }
         },
         {
-          "name": "Emerald Satin Slip",
+          "name": "Emerald Bronze Glow",
           "score": 7,
           "presentable": true,
           "issues": [
@@ -3122,7 +3122,7 @@
           }
         },
         {
-          "name": "Burgundy Knit Romance",
+          "name": "Burgundy And Blush Romance",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -3160,7 +3160,7 @@
       "set_built_at": 22610,
       "outfits": [
         {
-          "name": "Sleek Vinyl",
+          "name": "Classic Khaki Groove",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -3181,7 +3181,7 @@
           "weak_piece": null
         },
         {
-          "name": "Silver Sequin Satin",
+          "name": "Silver Sequin Blush",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -3211,7 +3211,7 @@
           "weak_piece": null
         },
         {
-          "name": "Varsity Cargo Remix",
+          "name": "Monochrome Rhythm",
           "score": 7,
           "presentable": true,
           "issues": [
@@ -3294,7 +3294,7 @@
           "weak_piece": null
         },
         {
-          "name": "Burgundy Moto Edge",
+          "name": "Khaki Windbreaker Stadium",
           "score": 7,
           "presentable": true,
           "issues": [
@@ -3321,7 +3321,7 @@
           }
         },
         {
-          "name": "Emerald Velvet Edge",
+          "name": "Stadium Studded Edge",
           "score": 5,
           "presentable": false,
           "issues": [
@@ -3380,7 +3380,7 @@
           "weak_piece": null
         },
         {
-          "name": "Sleek Olive Utility",
+          "name": "Khaki Utility Edge",
           "score": 4,
           "presentable": false,
           "issues": [
@@ -3486,7 +3486,7 @@
           "weak_piece": null
         },
         {
-          "name": "Sleek Monochrome Edge",
+          "name": "Indigo Edge Stadium Look",
           "score": 8,
           "presentable": true,
           "issues": [],
@@ -3513,7 +3513,7 @@
           }
         },
         {
-          "name": "Burgundy & Beige",
+          "name": "Burgundy & Slate",
           "score": 7,
           "presentable": true,
           "issues": [
@@ -3616,7 +3616,7 @@
           }
         },
         {
-          "name": "Classic Oxford Layer",
+          "name": "Urban Prep Layer",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -3666,7 +3666,7 @@
           }
         },
         {
-          "name": "Crimson Satin Edge",
+          "name": "Crimson Cotton Contrast",
           "score": 8,
           "presentable": true,
           "issues": [],
@@ -3943,7 +3943,7 @@
           "weak_piece": null
         },
         {
-          "name": "Monochrome Slate",
+          "name": "Sailor Slate",
           "score": 3,
           "presentable": false,
           "issues": [
@@ -4076,7 +4076,7 @@
           }
         },
         {
-          "name": "Midnight Pinstripe Polish",
+          "name": "Atlantic Pinstripe Glide",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -4129,7 +4129,7 @@
           }
         },
         {
-          "name": "Midnight Pinstripe",
+          "name": "Noir Pinstripe",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -4222,7 +4222,7 @@
           "weak_piece": null
         },
         {
-          "name": "Classic Navy Blazer",
+          "name": "Modern Grey Oxford Look",
           "score": 7,
           "presentable": true,
           "issues": [
@@ -4343,7 +4343,7 @@
       "set_built_at": 24682,
       "outfits": [
         {
-          "name": "Navy Tailored Denim",
+          "name": "Midnight Tailored Denim",
           "score": 8,
           "presentable": true,
           "issues": [],
@@ -4426,7 +4426,7 @@
       "set_built_at": 19828,
       "outfits": [
         {
-          "name": "Charcoal Turtleneck Sharp",
+          "name": "Charcoal Turtleneck Cowboy",
           "score": 7,
           "presentable": true,
           "issues": [
@@ -4453,7 +4453,7 @@
           }
         },
         {
-          "name": "Classic Navy Authority",
+          "name": "Modern Boardroom Edge",
           "score": 4,
           "presentable": false,
           "issues": [
@@ -4543,7 +4543,7 @@
           }
         },
         {
-          "name": "Burgundy Metallic Elegance",
+          "name": "Monochromatic Wine Radiance",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -4588,7 +4588,7 @@
           }
         },
         {
-          "name": "Midnight & Cognac",
+          "name": "Brass & Slate",
           "score": 5,
           "presentable": false,
           "issues": [
@@ -4924,7 +4924,7 @@
       "set_built_at": 59130,
       "outfits": [
         {
-          "name": "Charcoal Monochrome",
+          "name": "Western Monochrome Edge",
           "score": 8,
           "presentable": true,
           "issues": [],
@@ -4999,7 +4999,7 @@
       "set_built_at": 22884,
       "outfits": [
         {
-          "name": "Sapphire Satin Charm",
+          "name": "Chocolate Velvet Charm",
           "score": 4,
           "presentable": false,
           "issues": [
@@ -5113,7 +5113,7 @@
           }
         },
         {
-          "name": "Warm Espresso",
+          "name": "Midnight Edge",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -5292,7 +5292,7 @@
           }
         },
         {
-          "name": "Festive Burgundy Peacoat",
+          "name": "Festive Burgundy Peacoat with Silver Accent",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -5406,7 +5406,7 @@
           }
         },
         {
-          "name": "Midnight Faux Fur",
+          "name": "Tortoise and Navy Pinstripe",
           "score": 4,
           "presentable": false,
           "issues": [
@@ -5504,7 +5504,7 @@
           }
         },
         {
-          "name": "Golden Sequin Glamour",
+          "name": "Tortoise Sequin Glamour",
           "score": 5,
           "presentable": false,
           "issues": [
@@ -5528,7 +5528,7 @@
       "set_built_at": 25991,
       "outfits": [
         {
-          "name": "Monochrome Moto Edge",
+          "name": "Brass Utility Edge",
           "score": 8,
           "presentable": true,
           "issues": [],
@@ -5612,7 +5612,7 @@
       "set_built_at": 28834,
       "outfits": [
         {
-          "name": "Warm Henna Knit",
+          "name": "Bronze Henna Knit",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -5626,7 +5626,7 @@
           }
         },
         {
-          "name": "Sage Green Tailoring",
+          "name": "Classic Monochromatic Edge",
           "score": 7,
           "presentable": true,
           "issues": [
@@ -5739,7 +5739,7 @@
           }
         },
         {
-          "name": "Classic Navy Tailoring",
+          "name": "Refined Neutral Tailoring",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -5792,7 +5792,7 @@
       "set_built_at": 32490,
       "outfits": [
         {
-          "name": "Camel",
+          "name": "Aged Brass",
           "score": 2,
           "presentable": false,
           "issues": [
@@ -5809,7 +5809,7 @@
           }
         },
         {
-          "name": "Navy & Brown",
+          "name": "Navy & Brown Grounded",
           "score": 2,
           "presentable": false,
           "issues": [
@@ -5866,7 +5866,7 @@
           }
         },
         {
-          "name": "Warm",
+          "name": "Modern Contrast",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -5980,7 +5980,7 @@
           "weak_piece": null
         },
         {
-          "name": "Camel Trench Polish",
+          "name": "Bronze Trench Polish",
           "score": 8,
           "presentable": true,
           "issues": [],
@@ -6106,7 +6106,7 @@
           }
         },
         {
-          "name": "Brown & Olive",
+          "name": "Brown, Olive & Silver",
           "score": 8,
           "presentable": true,
           "issues": [],
@@ -6454,7 +6454,7 @@
           }
         },
         {
-          "name": "Knit Elegance",
+          "name": "Casual Edge",
           "score": 2,
           "presentable": false,
           "issues": [
@@ -6468,7 +6468,7 @@
           }
         },
         {
-          "name": "Charcoal Turtleneck",
+          "name": "Western Night Out",
           "score": 2,
           "presentable": false,
           "issues": [
@@ -6493,7 +6493,7 @@
       "set_built_at": 31568,
       "outfits": [
         {
-          "name": "Olive & Oat",
+          "name": "Olive & Ash",
           "score": 5,
           "presentable": false,
           "issues": [
@@ -6553,7 +6553,7 @@
           }
         },
         {
-          "name": "Satin",
+          "name": "Bronze Tortoise",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -6589,7 +6589,7 @@
       "set_built_at": 28763,
       "outfits": [
         {
-          "name": "Warm Ribbed Knit",
+          "name": "Cozy Ribbed Casual",
           "score": 3,
           "presentable": false,
           "issues": [
@@ -6610,7 +6610,7 @@
           "weak_piece": null
         },
         {
-          "name": "Navy Knit Ease",
+          "name": "Khaki Casual Ease",
           "score": 4,
           "presentable": false,
           "issues": [
@@ -6728,7 +6728,7 @@
       "set_built_at": 30611,
       "outfits": [
         {
-          "name": "Warm Neutral Knit",
+          "name": "Urban Neutral Knit",
           "score": 7,
           "presentable": true,
           "issues": [
@@ -7067,7 +7067,7 @@
       "set_built_at": 22356,
       "outfits": [
         {
-          "name": "Burgundy & Charcoal",
+          "name": "Sage & Burgundy Contrast",
           "score": 8,
           "presentable": true,
           "issues": [],
@@ -7127,7 +7127,7 @@
           }
         },
         {
-          "name": "Monochrome Noir",
+          "name": "Midnight Western",
           "score": 3,
           "presentable": false,
           "issues": [
@@ -7191,7 +7191,7 @@
           "weak_piece": null
         },
         {
-          "name": "Classic Black Lace",
+          "name": "Lace and Bronze Elegance",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -7222,7 +7222,7 @@
           "weak_piece": null
         },
         {
-          "name": "Coastal Fireworks Prep",
+          "name": "Downtown Dusk Stroll",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -7261,7 +7261,7 @@
       "set_built_at": 18403,
       "outfits": [
         {
-          "name": "Crimson Tailored Edge",
+          "name": "Crimson Western Edge",
           "score": 5,
           "presentable": false,
           "issues": [
@@ -7275,7 +7275,7 @@
           }
         },
         {
-          "name": "Charcoal Monochrome",
+          "name": "Chambray Evening",
           "score": 4,
           "presentable": false,
           "issues": [
@@ -7361,7 +7361,7 @@
       "set_built_at": 18991,
       "outfits": [
         {
-          "name": "Emerald Satin",
+          "name": "Emerald Cocoa Luxe",
           "score": 8,
           "presentable": true,
           "issues": [],
@@ -7433,7 +7433,7 @@
           }
         },
         {
-          "name": "Burgundy Velvet Statement",
+          "name": "Burgundy Velvet & Grey Oxford",
           "score": 5,
           "presentable": false,
           "issues": [
@@ -7518,7 +7518,7 @@
           "weak_piece": null
         },
         {
-          "name": "Riviera Cotton Set",
+          "name": "Agave Coast Linen Look",
           "score": 8,
           "presentable": true,
           "issues": [],
@@ -7596,7 +7596,7 @@
       "set_built_at": 18833,
       "outfits": [
         {
-          "name": "Emerald Velvet",
+          "name": "Emerald Cocoa",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -7703,7 +7703,7 @@
       "set_built_at": 54618,
       "outfits": [
         {
-          "name": "Olive & Sand",
+          "name": "Olive & Parchment",
           "score": 7,
           "presentable": true,
           "issues": [
@@ -7729,7 +7729,7 @@
           }
         },
         {
-          "name": "Sunset Wine & Khaki",
+          "name": "Slate Wine & Suede",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -7881,7 +7881,7 @@
           }
         },
         {
-          "name": "Espresso & Grey",
+          "name": "Brass & Espresso",
           "score": 5,
           "presentable": false,
           "issues": [
@@ -7920,7 +7920,7 @@
           }
         },
         {
-          "name": "Mustard & Selvedge",
+          "name": "Mustard & Stretch Denim",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -8099,7 +8099,7 @@
       "set_built_at": 20970,
       "outfits": [
         {
-          "name": "Shimokitazawa Plaid",
+          "name": "Agave Flannel Layers",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -8158,7 +8158,7 @@
           }
         },
         {
-          "name": "Trailside Fleece",
+          "name": "Lakehouse Utility",
           "score": 8,
           "presentable": true,
           "issues": [],
@@ -8381,7 +8381,7 @@
           }
         },
         {
-          "name": "Trail",
+          "name": "Woods",
           "score": 4,
           "presentable": false,
           "issues": [
@@ -8421,7 +8421,7 @@
       "set_built_at": 22771,
       "outfits": [
         {
-          "name": "Fireside Plaid Layer",
+          "name": "Dockside Khaki Layers",
           "score": 7,
           "presentable": true,
           "issues": [
@@ -8434,7 +8434,7 @@
           }
         },
         {
-          "name": "Olive Vest & Cream Knit",
+          "name": "Gold Chain & Cream Knit",
           "score": 7,
           "presentable": true,
           "issues": [
@@ -8448,7 +8448,7 @@
           }
         },
         {
-          "name": "Varsity Stripe & Chinos",
+          "name": "Navy Prep",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -8611,7 +8611,7 @@
       "set_built_at": 18073,
       "outfits": [
         {
-          "name": "Olive & Navy",
+          "name": "Olive & Dark Indigo",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -8782,7 +8782,7 @@
           }
         },
         {
-          "name": "Cozy Shearling Look",
+          "name": "Rugged Indigo Winter Market Look",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -8941,7 +8941,7 @@
       "set_built_at": 19147,
       "outfits": [
         {
-          "name": "Taupe & Cream",
+          "name": "Taupe & Black",
           "score": 5,
           "presentable": false,
           "issues": [
@@ -8993,7 +8993,7 @@
       "set_built_at": 23224,
       "outfits": [
         {
-          "name": "Classic Stadium Denim",
+          "name": "Eased Stadium Edge",
           "score": 7,
           "presentable": true,
           "issues": [
@@ -9201,7 +9201,7 @@
       "set_built_at": 21822,
       "outfits": [
         {
-          "name": "Classic Navy Cream",
+          "name": "Monochrome Navy Match",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -9261,7 +9261,7 @@
           "weak_piece": null
         },
         {
-          "name": "Crimson Moto Edge",
+          "name": "Khaki Aviator Edge",
           "score": 7,
           "presentable": true,
           "issues": [
@@ -9275,7 +9275,7 @@
           }
         },
         {
-          "name": "Denim Puffer Edge",
+          "name": "Bronze Puffer Edge",
           "score": 8,
           "presentable": true,
           "issues": [],
@@ -9450,7 +9450,7 @@
           }
         },
         {
-          "name": "Crimson Tailored",
+          "name": "Ash and Burgundy",
           "score": 4,
           "presentable": false,
           "issues": [
@@ -9490,7 +9490,7 @@
       "set_built_at": 16887,
       "outfits": [
         {
-          "name": "Navy Overcoat",
+          "name": "Navy Cowboy",
           "score": 7,
           "presentable": true,
           "issues": [
@@ -9550,7 +9550,7 @@
           }
         },
         {
-          "name": "Charcoal Trouser Set",
+          "name": "Charcoal Trouser Set with Gold Detail",
           "score": 7,
           "presentable": true,
           "issues": [
@@ -9573,7 +9573,7 @@
       "set_built_at": 15807,
       "outfits": [
         {
-          "name": "Classic Navy & Charcoal",
+          "name": "Structured Brass & Charcoal",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -9601,7 +9601,7 @@
           }
         },
         {
-          "name": "Burgundy & Houndstooth",
+          "name": "Houndstooth & Western",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -9624,7 +9624,7 @@
       "set_built_at": 20365,
       "outfits": [
         {
-          "name": "Warm Earthy Layers",
+          "name": "Khaki and Green Layers",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -9652,7 +9652,7 @@
           }
         },
         {
-          "name": "Crisp Navy Classic",
+          "name": "Grey and Navy Prep",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -9751,7 +9751,7 @@
           }
         },
         {
-          "name": "Rich Autumnal Midi",
+          "name": "Urban Autumn Romance",
           "score": 3,
           "presentable": false,
           "issues": [
@@ -9776,7 +9776,7 @@
       "set_built_at": 19127,
       "outfits": [
         {
-          "name": "Navy Varsity",
+          "name": "Camo Collegiate",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -9790,7 +9790,7 @@
           }
         },
         {
-          "name": "Olive",
+          "name": "Indigo Campus Stride",
           "score": 7,
           "presentable": true,
           "issues": [
@@ -10068,7 +10068,7 @@
           }
         },
         {
-          "name": "Plush Denim Volume",
+          "name": "Sailor Denim Statement",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -10118,7 +10118,7 @@
           }
         },
         {
-          "name": "Burgundy Street Edge",
+          "name": "Burgundy Western Edge",
           "score": 5,
           "presentable": false,
           "issues": [
@@ -10162,7 +10162,7 @@
           "weak_piece": null
         },
         {
-          "name": "Ice Blue Contrast",
+          "name": "Indigo Contrast",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -10253,7 +10253,7 @@
           "weak_piece": null
         },
         {
-          "name": "Textured Burgundy Layers",
+          "name": "Earthy Burgundy Layers",
           "score": 6,
           "presentable": false,
           "issues": [
@@ -10412,14 +10412,14 @@
       "set_built_at": 20504,
       "outfits": [
         {
-          "name": "Sleek Tonal Tailoring",
+          "name": "Monochrome Metallic Tonal Tailoring",
           "score": 8,
           "presentable": true,
           "issues": [],
           "weak_piece": null
         },
         {
-          "name": "Classic Navy",
+          "name": "Chambray Corporate",
           "score": 4,
           "presentable": false,
           "issues": [
@@ -10660,7 +10660,7 @@
       "set_built_at": 20545,
       "outfits": [
         {
-          "name": "Olive Utility",
+          "name": "Urban Service",
           "score": 8,
           "presentable": true,
           "issues": [],
@@ -11753,7 +11753,7 @@
       "set_built_at": 22421,
       "outfits": [
         {
-          "name": "Burgundy Velvet Jumpsuit",
+          "name": "Burgundy Velvet Jumpsuit With Cocoa",
           "score": 4,
           "presentable": false,
           "issues": [

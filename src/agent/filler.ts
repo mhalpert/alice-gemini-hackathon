@@ -12,6 +12,8 @@ import {
   formatShortFillerBitInstruction,
   formatWorkingNoteWithBit,
   isLongBit,
+  KEVIN_INTRO_LINE,
+  mentionsKevin,
 } from './bits.ts';
 
 export const DEFAULT_FILLER_INITIAL_DELAY_MS = 2_000;
@@ -97,6 +99,7 @@ export function createToolFiller(options: ToolFillerOptions): ToolFiller {
   const followUpDelayMs = Math.max(0, options.followUpDelayMs ?? DEFAULT_FILLER_FOLLOWUP_DELAY_MS);
   const maxBitsPerWait = Math.max(0, options.maxBitsPerWait ?? MAX_BITS_PER_WAIT);
   const bitPicker = options.bitPicker ?? createBitPicker({ maxPerWait: maxBitsPerWait });
+  let kevinIntroduced = false;
   const setTimeoutFn = options.setTimeoutFn ?? ((fn, ms) => setTimeout(fn, ms));
   const clearTimeoutFn =
     options.clearTimeoutFn ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
@@ -192,7 +195,7 @@ export function createToolFiller(options: ToolFillerOptions): ToolFiller {
     // First bit uses the working note when available; subsequent bits (or fallback) use generateReply.
     if (!wait.workingNoteSent && options.sendWorkingNote) {
       wait.workingNoteSent = true;
-      const note = formatWorkingNoteWithBit(wait.baseNote, bit);
+      const note = withKevinIntro(formatWorkingNoteWithBit(wait.baseNote, bit), bit);
       const sent = Boolean(
         options.sendWorkingNote({
           callId: wait.callId,
@@ -218,7 +221,7 @@ export function createToolFiller(options: ToolFillerOptions): ToolFiller {
         via: sent ? 'working_note' : 'reply_fallback',
       });
       if (!sent) {
-        triggerReply(wait, bit.id, formatReply(wait.tool, bit));
+        triggerReply(wait, bit.id, withKevinIntro(formatReply(wait.tool, bit), bit));
       }
     } else {
       logFn(options.room, 'filler_bit', {
@@ -231,11 +234,18 @@ export function createToolFiller(options: ToolFillerOptions): ToolFiller {
         long: bitIsLong,
         via: 'reply',
       });
-      triggerReply(wait, bit.id, formatReply(wait.tool, bit));
+      triggerReply(wait, bit.id, withKevinIntro(formatReply(wait.tool, bit), bit));
     }
 
     // Re-arm follow-up timer in case the model remains idle; cancelled as soon as Alice speaks.
     scheduleNext();
+  }
+
+  /** First Kevin bit of the call: tell her to introduce him rather than drop his name cold. */
+  function withKevinIntro(instructions: string, bit: FillerBit): string {
+    if (!mentionsKevin(bit.text) || kevinIntroduced) return instructions;
+    kevinIntroduced = true;
+    return `${instructions} ${KEVIN_INTRO_LINE}`;
   }
 
   function triggerReply(wait: ActiveWait, bitId: string, instructions: string): void {
@@ -388,6 +398,7 @@ export function createToolFiller(options: ToolFillerOptions): ToolFiller {
     },
 
     onAssistantMessage(text: string): void {
+      if (mentionsKevin(text)) kevinIntroduced = true;
       if (disposed || !SELF_TOLD_BIT_RE.test(text)) return;
       bitPicker.noteThemeUsed?.('boyfriend');
       for (const wait of activeWaits.values()) {

@@ -537,3 +537,65 @@ test('createToolFiller: a Kevin joke Alice tells herself counts as the bit, so n
   for (const r of replies) assert.doesNotMatch(r.instructions, /Kevin|boyfriend/i);
   filler.dispose();
 });
+
+test('createToolFiller: the first Kevin bit of a call asks Alice to introduce him; later ones do not', () => {
+  const clock = createFakeClock();
+  const replies: Array<{ instructions: string }> = [];
+  const kevinBit = { id: 'kevin-test', theme: 'boyfriend' as const, text: 'Kevin owns one outfit, a beige fleece vest.' };
+  let picks = 0;
+  const filler = createToolFiller({
+    room: 'filler-kevin-intro',
+    initialAgentState: 'listening',
+    initialUserState: 'listening',
+    generateReply: (opts) => replies.push(opts),
+    bitPicker: {
+      pick: () => (picks++ < 5 ? kevinBit : null),
+      countForWait: () => 0,
+      clearWait: () => {},
+      usedIds: () => [],
+    },
+    log: () => {},
+    now: clock.now,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+  });
+  filler.onToolStart({ name: 'show_on_me', callId: 's1', baseNote: 'Rendering.' });
+  clock.advance(5_000);
+  assert.equal(replies.length, 1);
+  assert.match(replies[0]!.instructions, /introduce him as your AI boyfriend Kevin/);
+  filler.onToolEnd('s1', 'show_on_me');
+
+  // A later wait in the same call: Kevin is already known.
+  filler.onToolStart({ name: 'swap_piece', callId: 's2', baseNote: 'Swapping.' });
+  clock.advance(5_000);
+  assert.equal(replies.length, 2);
+  assert.doesNotMatch(replies[1]!.instructions, /introduce him/);
+  filler.dispose();
+});
+
+test('createToolFiller: no Kevin introduction once Alice has already mentioned him', () => {
+  const clock = createFakeClock();
+  const replies: Array<{ instructions: string }> = [];
+  const filler = createToolFiller({
+    room: 'filler-kevin-known',
+    initialAgentState: 'listening',
+    initialUserState: 'listening',
+    generateReply: (opts) => replies.push(opts),
+    bitPicker: {
+      pick: () => ({ id: 'k2', theme: 'boyfriend' as const, text: 'Kevin tried sneaking in beige.' }),
+      countForWait: () => 0,
+      clearWait: () => {},
+      usedIds: () => [],
+    },
+    log: () => {},
+    now: clock.now,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+  });
+  filler.onAssistantMessage?.('My AI boyfriend Kevin would hate this blazer.');
+  filler.onToolStart({ name: 'show_on_me', callId: 's1', baseNote: 'Rendering.' });
+  clock.advance(10_000);
+  assert.ok(replies.length >= 1);
+  for (const r of replies) assert.doesNotMatch(r.instructions, /introduce him/);
+  filler.dispose();
+});

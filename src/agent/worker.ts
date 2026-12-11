@@ -54,7 +54,7 @@ import { setCallSimMedia } from '../media/simflags.ts';
 import { createSpontaneousTurnGuard, isPromptingWireEvent } from './spontaneous.ts';
 
 /** How long a self-started turn may play before it is cut, in case a shopper transcript is late. */
-const SPONTANEOUS_BLOCK_GRACE_MS = 300;
+const SPONTANEOUS_BLOCK_GRACE_MS = 100;
 
 /** Shopper attribute set by the call page's "Internal testing" switch (see server.ts /api/token). */
 export const INTERNAL_TEST_ATTRIBUTE = 'internal_test';
@@ -568,7 +568,7 @@ export default defineAgent({
     let rackActive = false;
     let rackLineAlreadySpoken = false;
     const RACK_OR_FORK_RE =
-      /\boff the racks?\b|\bpulled (?:a few|some) things\b|\bdressing for an occasion\b|\bone specific item\b|\bhunting for (?:one )?specific\b/i;
+      /\boff the racks?\b|\bpulled (?:a few |some |a couple (?:of )?)?(?:things|pieces|items|options)\b|\bdressing for (?:an|a specific) occasion\b|\bone (?:specific|key) (?:item|piece)\b|\bhunting for (?:one )?(?:specific|key)\b/i;
 
     // Trial: cut off turns Gemini starts on its own with nothing new to answer
     // (ALICE_SPONTANEOUS_GUARD=0 disables). See spontaneous.ts.

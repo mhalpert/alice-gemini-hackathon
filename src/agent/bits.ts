@@ -232,9 +232,17 @@ export function createBitPicker(options: BitPickerOptions = {}): BitPicker {
   };
 }
 
+/** Added to a bit's instruction the first time Kevin comes up in a call. */
+export const KEVIN_INTRO_LINE =
+  'This is the first time Kevin comes up in this call: introduce him as your AI boyfriend Kevin before the joke.';
+
+export function mentionsKevin(text: string): boolean {
+  return /\bKevin\b/i.test(text);
+}
+
 export function formatWorkingNoteWithBit(baseNote: string, bit: FillerBit): string {
   const cleanBase = baseNote.trim().replace(/\.*$/, '.');
-  return `${cleanBase} Drop one punchy line that you are on it, then keep the energy up. While this runs, tell this in your own words: ${bit.text} Deliver it with fast New York sass. Do not claim anything is ready, do not describe looks, prices, or products, and do not ask the shopper a question that needs an answer. If the tool result arrives mid-sentence, finish your sentence and switch straight to the result—start no new bit.`;
+  return `${cleanBase} If you have not yet told them what you are doing and why it takes a moment, say that in one line first; otherwise go straight to this. While this runs, tell this in your own words: ${bit.text} Deliver it with New York sass. Do not claim anything is ready, do not describe looks, prices, or products, and do not ask the shopper a question that needs an answer. If the tool result arrives mid-sentence, finish your sentence and switch straight to the result—start no new bit.`;
 }
 
 export function formatFillerBitInstruction(toolName: string, bit: FillerBit): string {
