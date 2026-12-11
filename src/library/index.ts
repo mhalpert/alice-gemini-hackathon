@@ -141,6 +141,14 @@ export function _setDeps(overrides: Partial<LibraryDeps> | null): void {
   queryEmbedCache.clear();
 }
 
+/** Drops the loaded library so the next lookup re-reads the files (used after a stock refresh). */
+export function reloadLibrary(): void {
+  loadedPath = null;
+  loadedSets = null;
+  loadedGradesPath = null;
+  loadedGrades = null;
+}
+
 function libraryFilePath(): string {
   const override = process.env.ALICE_LIBRARY_FILE;
   if (override && override.trim().length > 0) {

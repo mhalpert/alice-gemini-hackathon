@@ -175,6 +175,20 @@ Rooms by setup (logs in `data/logs/<room>.jsonl`, copied here):
   deployed but has not yet been confirmed on a real Zoom or Meet call; mid-call switching is
   untested live.
 
+## Outfit library stock refresh (on this branch, not yet in production)
+
+- `src/library/refresh.ts` re-checks every library piece against store stock, updates prices and
+  swaps sold-out pieces (first run 2026-12-11: 1,062 of 3,927 sold out, 903 replaced, $0.15).
+  Run by hand: `node --env-file=.env.local src/library/refresh.ts [--dry-run] [--only key]`.
+- `src/library/schedule.ts`: in production (NODE_ENV=production) both services copy the library
+  to `data/library` (or `ALICE_LIBRARY_DIR`) on start and refresh it every 3 days at ~4 am New York
+  time, then reload it. `ALICE_LIBRARY_REFRESH_DAYS=0` turns it off.
+- **EasyPanel, when this ships:** mount a volume at `/app/data/library` on both `alice-web` and
+  `alice-agent` so refreshes survive deploys. Without it the refresh still works but resets to the
+  image copy on each deploy. A deploy with a newer library replaces an older refreshed copy.
+- Library quality: only 108 of 249 sets can serve 3 looks after grading; 73 serve 2 and 68 fall back
+  to a live build. Rebuilding the weak sets (~$15–25) is proposed, not done.
+
 ## Useful facts
 
 - Stack: LiveKit Agents JS, Gemini Live voice "Achernar", server-side turn detection

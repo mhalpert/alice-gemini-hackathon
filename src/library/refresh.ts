@@ -131,66 +131,82 @@ function parseArgs(argv: string[]): { dryRun: boolean; only: Set<string> | null;
   return { dryRun, only, limit };
 }
 
+export interface RefreshFileOptions {
+  dryRun?: boolean;
+  only?: Set<string> | null;
+  limit?: number | null;
+  log?: (line: string) => void;
+}
+
+/**
+ * Refreshes the library file at `filePath` (and its grades.json alongside) in place: the same work
+ * as the command line, for the server's own schedule (see schedule.ts).
+ */
+export async function refreshLibraryFile(filePath: string, opts: RefreshFileOptions = {}): Promise<RefreshReport> {
+  const log = opts.log ?? ((line: string) => console.log(line));
+  const file = JSON.parse(readFileSync(filePath, 'utf8')) as LibraryFile & { stock_refreshed_at?: string };
+  let targets = file.sets.filter((s) => !opts.only || opts.only.has(s.key) || opts.only.has(s.key.replace(/@.*/, '')));
+  if (opts.limit) targets = targets.slice(0, opts.limit);
+
+  const { lookup } = await import('../store/index.ts');
+  const { swapLive } = await import('../brain/swap.ts');
+  const t0 = Date.now();
+  log(`[refresh] ${targets.length} of ${file.sets.length} sets${opts.dryRun ? ' (dry run: file not written)' : ''}`);
+  const report = await refreshSets(targets, {
+    lookup,
+    swap: (outfit, slot, request, brief) => swapLive(outfit, slot, request, brief),
+    log,
+  });
+  log(
+    `[refresh] ${report.pieces} pieces checked, ${report.soldOut} sold out, ${report.swapped} swapped, ` +
+      `${report.notSwapped} not swapped, ${report.pricesUpdated} prices updated, ${Math.round((Date.now() - t0) / 1000)}s`,
+  );
+  for (const f of report.failures.slice(0, 20)) log(`[refresh] failure: ${f}`);
+  if (opts.dryRun) return report;
+
+  file.stock_refreshed_at = new Date().toISOString();
+  const tmp = `${filePath}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(file)}\n`, 'utf8');
+  renameSync(tmp, filePath);
+  log(`[refresh] wrote ${filePath}`);
+
+  // Move quality grades to renamed looks so they keep being served.
+  const gradesPath = path.join(path.dirname(filePath), 'grades.json');
+  try {
+    const grades = JSON.parse(readFileSync(gradesPath, 'utf8')) as { grades?: Record<string, { outfits: Array<{ name: string }> }> };
+    const table = grades.grades ?? (grades as unknown as Record<string, { outfits: Array<{ name: string }> }>);
+    let moved = 0;
+    for (const [k, list] of report.renames) {
+      const entry = table[k];
+      if (!entry) continue;
+      for (const { index, from, to } of list) {
+        // Grades are stored in the set's look order; fall back to the first unrenamed match by name.
+        const og =
+          entry.outfits[index]?.name === from
+            ? entry.outfits[index]
+            : entry.outfits.find((o, j) => o.name === from && !list.some((r) => r.index === j && r.to === o.name));
+        if (og) {
+          og.name = to;
+          moved += 1;
+        }
+      }
+    }
+    const gtmp = `${gradesPath}.${process.pid}.tmp`;
+    writeFileSync(gtmp, `${JSON.stringify(grades, null, 2)}\n`, 'utf8');
+    renameSync(gtmp, gradesPath);
+    log(`[refresh] moved ${moved} grades to renamed looks in ${gradesPath}`);
+  } catch (err) {
+    log(`[refresh] grades not updated: ${(err as Error)?.message ?? err}`);
+  }
+  return report;
+}
+
 async function main(): Promise<void> {
   const { dryRun, only, limit } = parseArgs(process.argv.slice(2));
   const filePath = process.env.ALICE_LIBRARY_FILE?.trim()
     ? path.resolve(process.env.ALICE_LIBRARY_FILE)
     : path.resolve(import.meta.dirname, 'sets.json');
-  const file = JSON.parse(readFileSync(filePath, 'utf8')) as LibraryFile & { stock_refreshed_at?: string };
-  let targets = file.sets.filter((s) => !only || only.has(s.key) || only.has(s.key.replace(/@.*/, '')));
-  if (limit !== null) targets = targets.slice(0, limit);
-
-  const { lookup } = await import('../store/index.ts');
-  const { swapLive } = await import('../brain/swap.ts');
-  const t0 = Date.now();
-  console.log(`[refresh] ${targets.length} of ${file.sets.length} sets${dryRun ? ' (dry run: file not written)' : ''}`);
-  const report = await refreshSets(targets, {
-    lookup,
-    swap: (outfit, slot, request, brief) => swapLive(outfit, slot, request, brief),
-    log: (line) => console.log(line),
-  });
-  console.log(
-    `[refresh] ${report.pieces} pieces checked, ${report.soldOut} sold out, ${report.swapped} swapped, ` +
-      `${report.notSwapped} not swapped, ${report.pricesUpdated} prices updated, ${Math.round((Date.now() - t0) / 1000)}s`,
-  );
-  for (const f of report.failures.slice(0, 20)) console.log(`[refresh] failure: ${f}`);
-
-  if (!dryRun) {
-    file.stock_refreshed_at = new Date().toISOString();
-    const tmp = `${filePath}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify(file)}\n`, 'utf8');
-    renameSync(tmp, filePath);
-    console.log(`[refresh] wrote ${filePath}`);
-
-    // Move quality grades to renamed looks so they keep being served.
-    const gradesPath = path.join(path.dirname(filePath), 'grades.json');
-    try {
-      const grades = JSON.parse(readFileSync(gradesPath, 'utf8')) as { grades?: Record<string, { outfits: Array<{ name: string }> }> };
-      const table = grades.grades ?? (grades as unknown as Record<string, { outfits: Array<{ name: string }> }>);
-      let moved = 0;
-      for (const [k, list] of report.renames) {
-        const entry = table[k];
-        if (!entry) continue;
-        for (const { index, from, to } of list) {
-          // Grades are stored in the set's look order; fall back to the first unrenamed match by name.
-          const og =
-            entry.outfits[index]?.name === from
-              ? entry.outfits[index]
-              : entry.outfits.find((o, j) => o.name === from && !list.some((r) => r.index === j && r.to === o.name));
-          if (og) {
-            og.name = to;
-            moved += 1;
-          }
-        }
-      }
-      const gtmp = `${gradesPath}.${process.pid}.tmp`;
-      writeFileSync(gtmp, `${JSON.stringify(grades, null, 2)}\n`, 'utf8');
-      renameSync(gtmp, gradesPath);
-      console.log(`[refresh] moved ${moved} grades to renamed looks in ${gradesPath}`);
-    } catch (err) {
-      console.log(`[refresh] grades not updated: ${(err as Error)?.message ?? err}`);
-    }
-  }
+  await refreshLibraryFile(filePath, { dryRun, only, limit });
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

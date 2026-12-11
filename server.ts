@@ -24,6 +24,7 @@ import {
 } from './src/store/bag-page.ts';
 import { getProduct as defaultGetProduct, search as defaultSearch } from './src/store/catalog.ts';
 import { searchMixed as defaultSearchMixed } from './src/store/index.ts';
+import { startLibraryRefreshSchedule } from './src/library/schedule.ts';
 import type { StorefrontResult } from './src/store/storefront.ts';
 import {
   buildProductPayload,
@@ -2555,6 +2556,8 @@ if (import.meta.main) {
   } catch {
     // .env.local may be missing
   }
+  // Production: keep the outfit library's store stock fresh (every 3 days by default).
+  startLibraryRefreshSchedule();
   const port = Number(process.env.PORT || 3000);
   const host = process.env.HOST || '127.0.0.1';
   const certPath = process.env.ALICE_TLS_CERT;

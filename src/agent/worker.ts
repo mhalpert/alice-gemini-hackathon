@@ -52,6 +52,7 @@ import {
 import { createToolResultNudger } from './nudge.ts';
 import { setCallSimMedia } from '../media/simflags.ts';
 import { createSpontaneousTurnGuard, isPromptingWireEvent } from './spontaneous.ts';
+import { startLibraryRefreshSchedule } from '../library/schedule.ts';
 
 /** How long a self-started turn may play before it is cut, in case a shopper transcript is late. */
 const SPONTANEOUS_BLOCK_GRACE_MS = 100;
@@ -1124,6 +1125,9 @@ export default defineAgent({
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const config = loadConfig();
+  // Production: keep the outfit library's store stock fresh (every 3 days by default). Runs in the
+  // worker's main process before call processes start, so they inherit the working-copy path.
+  startLibraryRefreshSchedule();
   cli.runApp(
     new ServerOptions({
       agent: fileURLToPath(import.meta.url),
