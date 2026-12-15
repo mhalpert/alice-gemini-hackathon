@@ -17,10 +17,10 @@ import {
 } from './bits.ts';
 
 export const DEFAULT_FILLER_INITIAL_DELAY_MS = 2_000;
-export const BUILD_OUTFITS_FILLER_DELAY_MS = 4_000;
+export const BUILD_OUTFITS_FILLER_DELAY_MS = 7_000;
 export const DEFAULT_FILLER_FOLLOWUP_DELAY_MS = 4_000;
 /** Quiet allowed after Alice's "pulling looks together" line before the first bit starts. */
-export const FIRST_BIT_AFTER_SPEECH_MS = 2_500;
+export const FIRST_BIT_AFTER_SPEECH_MS = 4_000;
 /** A line of Alice's own that is a Kevin bit. */
 const SELF_TOLD_BIT_RE = /\bKevin\b|\bmy (?:ai )?boyfriend\b/i;
 export const MAX_LONG_BITS_PER_BUILD = 1;

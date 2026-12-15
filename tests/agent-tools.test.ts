@@ -2771,13 +2771,13 @@ test('slow tools send working notes with bits after 2s, skip fast results and re
 
   await tools.set_department.execute({ department: 'men' }, fakeToolOpts('d1'));
 
-  // 1) Slow build_outfits (>= 4s with no look on screen) sends working note with bit and records usedBitIds in state.
+  // 1) Slow build_outfits (>= 7s with no look on screen) sends working note with bit and records usedBitIds in state.
   const buildPromise = tools.build_outfits.execute(
     { occasion: 'rooftop', budget_usd: 250 },
     fakeToolOpts('b-slow'),
   );
-  await clock.advance(3_999);
-  assert.equal(notes.length, 0, 'build_outfits must not send a working note before 4s');
+  await clock.advance(6_999);
+  assert.equal(notes.length, 0, 'build_outfits must not send a working note before 7s');
   await clock.advance(1);
   assert.equal(notes.length, 1);
   assert.equal(notes[0]!.name, 'build_outfits');
@@ -4302,7 +4302,7 @@ test('budget gate: the first build waits until the shopper gives or waives a bud
   await tools.set_department.execute({ department: 'men' }, fakeToolOpts('d1'));
   state.recordShopperTurn('I need something for a beach vacation.', 'u1');
   const held = await tools.build_outfits.execute({ occasion: 'beach vacation', budget_usd: 500 }, fakeToolOpts('b1'));
-  assert.match(held, /^Held: build_outfits was not run\. The shopper has not given a budget/);
+  assert.match(held, /^Held: build_outfits was not run.*has not given a budget/);
   state.recordShopperTurn("Let's call it 500.", 'u2');
   assert.match(await tools.build_outfits.execute({ occasion: 'beach vacation', budget_usd: 500 }, fakeToolOpts('b2')), /Built \d looks/);
 });
@@ -4345,8 +4345,8 @@ test('swap gate: a search result goes on the look only after the shopper answers
   state.recordShopperTurn('Swap the shoes for something else.', 'u2');
   await tools.search_products.execute({ query: "men's loafers" }, fakeToolOpts('s1'));
   const held = await tools.swap_piece.execute({ outfit: 1, slot: 'shoes', pick: 1 }, fakeToolOpts('w1'));
-  assert.match(held, /^Held: swap_piece was not run/);
+  assert.match(held, /^Not run yet: swap_piece is waiting on the shopper/);
   state.recordShopperTurn('Yes, swap those in.', 'u3');
   const done = await tools.swap_piece.execute({ outfit: 1, slot: 'shoes', pick: 1 }, fakeToolOpts('w2'));
-  assert.doesNotMatch(done, /^Held:/);
+  assert.doesNotMatch(done, /^(?:Held|Not run yet):/);
 });

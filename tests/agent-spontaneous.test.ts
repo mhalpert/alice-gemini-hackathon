@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createSpontaneousTurnGuard, isPromptingWireEvent } from '../src/agent/spontaneous.ts';
+import { createReplayDetector, createSpontaneousTurnGuard, isPromptingWireEvent } from '../src/agent/spontaneous.ts';
 
 test('a turn with nothing new from the shopper or the app is blocked', () => {
   const g = createSpontaneousTurnGuard();
@@ -41,4 +41,16 @@ test('the final transcript of the sentence she is already answering does not let
   assert.equal(g.onTurnStart(), 'block', 'the replayed intro is cut');
   g.onShopperActivity('u2'); // a new sentence
   assert.equal(g.onTurnStart(), 'allow');
+});
+
+test('replay detector: spots a replayed intro, even split over lines, and lets new lines through', () => {
+  let now = 0;
+  const d = createReplayDetector(() => now);
+  d.onFinishedLine('Nice to meet you, Mike. That plaid shirt is giving');
+  d.onFinishedLine(" solid dad on duty\u2014classic pattern, but let's upgrade that vibe.");
+  assert.equal(d.isReplay('Nice to meet'), false, 'too short to tell');
+  assert.equal(d.isReplay('Nice to meet you, Mike. That plaid shirt is giving solid dad'), true);
+  assert.equal(d.isReplay('I pulled a few things off the racks that go with it'), false);
+  now = 61_000;
+  assert.equal(d.isReplay('Nice to meet you, Mike. That plaid shirt is giving'), false, 'old lines expire');
 });

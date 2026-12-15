@@ -16,6 +16,13 @@ import {
   DEFAULT_SILENCE_SECOND_MS,
   EXPRESS_FIRST_CHECKIN_INSTRUCTIONS,
   EXPRESS_SECOND_CHECKIN_INSTRUCTIONS,
+  LIVE_MAX_CHECKINS_PER_CALL,
+  LIVE_SILENCE_COOLDOWN_MS,
+  LIVE_SILENCE_FIRST_MS,
+  LIVE_SILENCE_LOOKING_MS,
+  LOOKING_CHECKIN_INSTRUCTIONS,
+  MAX_TALKING_RECHECKS,
+  TALKING_RECHECK_MS,
   FIRST_CHECKIN_INSTRUCTIONS,
   MAX_SILENCE_CHECKINS_PER_CALL,
   SECOND_CHECKIN_INSTRUCTIONS,
@@ -414,10 +421,11 @@ test('silence check-in wording never blames the shopper, names "Type instead" (n
     assert.doesNotMatch(line, /a little louder|must be loud on their end/i, `must not blame shopper volume: ${line}`);
   }
 
-  assert.ok(
-    FIRST_CHECKIN_INSTRUCTIONS.some((line) => line.includes('Take your time. Want me to pick for you?')),
-    'first check-in instructions should include calm "Take your time. Want me to pick for you?"',
-  );
+  // The first check-in asks whether they heard, and never offers to choose for them.
+  for (const line of FIRST_CHECKIN_INSTRUCTIONS) {
+    assert.match(line, /catch that|still with me|hear me/i);
+    assert.doesNotMatch(line, /pick for you/i);
+  }
   assert.ok(
     allLines.some((line) => line.includes('Type instead')),
     'typing guidance must name the control "Type instead"',
@@ -648,3 +656,87 @@ test('dead-air guard fires after 15s of silence with flow-state next-step lines,
   assert.equal(replies.length, 4, 'shared cap of 4 must block a 5th nudge');
 });
 
+
+function liveSilence(extra: Record<string, unknown> = {}) {
+  const clock = createFakeClock();
+  const replies: string[] = [];
+  const silence = createSilenceCheckIn({
+    room: 'silence-live',
+    initialAgentState: 'listening',
+    initialUserState: 'listening',
+    firstDelayMs: LIVE_SILENCE_FIRST_MS,
+    lookingDelayMs: LIVE_SILENCE_LOOKING_MS,
+    cycleCooldownMs: LIVE_SILENCE_COOLDOWN_MS,
+    maxCheckInsPerCall: LIVE_MAX_CHECKINS_PER_CALL,
+    generateReply: (opts) => replies.push(opts.instructions),
+    log: () => {},
+    now: clock.now,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+    ...extra,
+  });
+  const ask = (q: string) => {
+    silence.onAgentStateChanged('speaking');
+    silence.onAssistantMessage(q);
+    silence.onAgentStateChanged('listening');
+  };
+  return { clock, replies, silence, ask };
+}
+
+test('live calls check in 5 s after an unanswered question', () => {
+  const { clock, replies, ask } = liveSilence();
+  ask('What is your budget?');
+  clock.advance(4_999);
+  assert.equal(replies.length, 0);
+  clock.advance(1);
+  assert.deepEqual(replies, [FIRST_CHECKIN_INSTRUCTIONS[0]]);
+});
+
+test('live calls wait 10 s while the shopper is looking at outfits, 5 s again once one is picked', () => {
+  let state: Record<string, unknown> = { looks: [{}, {}], pickedLook: null, revealsDone: [], bag: null };
+  const { clock, replies, silence, ask } = liveSilence({ getCallState: () => state });
+  ask('Which one is speaking to you?');
+  clock.advance(LIVE_SILENCE_LOOKING_MS - 1);
+  assert.equal(replies.length, 0);
+  clock.advance(1);
+  assert.deepEqual(replies, [LOOKING_CHECKIN_INSTRUCTIONS[0]]);
+
+  clock.advance(1_000);
+  silence.onShopperActivity();
+  state = { ...state, pickedLook: 1 };
+  clock.advance(LIVE_SILENCE_COOLDOWN_MS);
+  ask('What size are you in jackets?');
+  clock.advance(LIVE_SILENCE_FIRST_MS);
+  assert.equal(replies.length, 2);
+});
+
+test('a due check-in holds off while the mic is live, drops if words arrive, and gives up waiting in a noisy room', () => {
+  let talking = false;
+  const { clock, replies, silence, ask } = liveSilence({ isShopperTalking: () => talking });
+  ask('What is the occasion?');
+  clock.advance(4_000);
+  talking = true; // long answer: no words yet
+  clock.advance(6_000);
+  assert.equal(replies.length, 0, 'must not talk over the shopper');
+  talking = false;
+  silence.onShopperActivity(); // their words arrive
+  clock.advance(30_000);
+  assert.equal(replies.length, 0);
+
+  // Talking stopped but nothing was understood: ask right away.
+  ask('What is the occasion?');
+  talking = true;
+  clock.advance(7_000);
+  assert.equal(replies.length, 0);
+  talking = false;
+  clock.advance(TALKING_RECHECK_MS);
+  assert.equal(replies.length, 1);
+
+  // Constant background noise cannot block it for good.
+  silence.onShopperActivity();
+  clock.advance(LIVE_SILENCE_COOLDOWN_MS);
+  ask('And your budget?');
+  talking = true;
+  for (let ms = 0; ms < LIVE_SILENCE_FIRST_MS + MAX_TALKING_RECHECKS * TALKING_RECHECK_MS; ms += 1_000) clock.advance(1_000);
+  assert.equal(replies.length, 2);
+});

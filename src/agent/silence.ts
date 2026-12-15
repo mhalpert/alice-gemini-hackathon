@@ -6,6 +6,16 @@ export const DEFAULT_SILENCE_FIRST_MS = 9_000;
 export const DEFAULT_SILENCE_SECOND_MS = 12_000;
 export const DEFAULT_SILENCE_COOLDOWN_MS = 30_000;
 export const DEFAULT_DEAD_AIR_MS = 15_000;
+/** How long to wait for a reply the app asked for before silence check-ins may run again. */
+export const EXTERNAL_REPLY_EXPIRY_MS = 8_000;
+/** Live call timing (worker.ts): a short check-in after a question, longer while they look at outfits. */
+export const LIVE_SILENCE_FIRST_MS = 5_000;
+export const LIVE_SILENCE_LOOKING_MS = 10_000;
+export const LIVE_SILENCE_COOLDOWN_MS = 10_000;
+export const LIVE_MAX_CHECKINS_PER_CALL = 8;
+/** The shopper's words only arrive once they finish, so a due check-in waits while the mic is live. */
+export const TALKING_RECHECK_MS = 1_000;
+export const MAX_TALKING_RECHECKS = 12;
 export const MAX_SILENCE_CHECKINS = 2;
 export const MAX_SILENCE_CHECKINS_PER_CALL = 4;
 
@@ -16,7 +26,8 @@ export interface DeadAirPrompt {
   line: string;
 }
 
-export type DeadAirCallStateSlice = Pick<CallState, 'looks' | 'pickedLook' | 'revealsDone' | 'bag'>;
+export type DeadAirCallStateSlice = Pick<CallState, 'looks' | 'pickedLook' | 'revealsDone' | 'bag'> &
+  Partial<Pick<CallState, 'pickedSinceBag'>>;
 
 export function pickDeadAirLine(
   state: DeadAirCallStateSlice | null | undefined,
@@ -28,7 +39,7 @@ export function pickDeadAirLine(
     ((Array.isArray(state.bag.stores) &&
       state.bag.stores.some((s) => Array.isArray(s.added) && s.added.length > 0)) ||
       (typeof state.bag.total === 'number' && state.bag.total > 0));
-  if (hasBag) {
+  if (hasBag && !state.pickedSinceBag) {
     return { stage: 'bagged', line: 'Want anything swapped or taken out?' };
   }
 
@@ -53,15 +64,18 @@ export function buildDeadAirInstruction(line: string): string {
 export type SilenceLogFn = (room: string, ev: string, data?: Record<string, unknown>) => void;
 
 export const FIRST_CHECKIN_INSTRUCTIONS: readonly string[] = [
-  'The shopper is taking a moment. Check in once with one calm, warm line such as "Take your time. Want me to pick for you?" Keep it relaxed and zero pressure.',
-  'The shopper is taking a moment. Check in once with one calm, relaxed line—tell them there is no rush, and they can talk whenever or tap "Type instead" on the page.',
-  'The shopper is taking a moment. Check in once with one calm, easygoing line—tell them to take their time and offer to pick a direction for them if they want.',
+  'The shopper has not answered your question yet. Check in with ONE short, warm line (at most 12 words) such as "Did you catch that, or are you still thinking?" Do not repeat the question, do not answer it for them, and do not call a tool.',
+  'The shopper has not answered your question yet. Check in with ONE short, warm line (at most 12 words) such as "Still with me? No rush if you are thinking it over." Do not repeat the question, do not answer it for them, and do not call a tool.',
+  'The shopper has not answered your question yet. Check in with ONE short, warm line (at most 12 words) such as "Could you hear me okay, or just mulling it over?" Do not repeat the question, do not answer it for them, and do not call a tool.',
+];
+
+export const LOOKING_CHECKIN_INSTRUCTIONS: readonly string[] = [
+  'The shopper is probably still looking at the outfits on screen. Check in with ONE short, warm line (at most 12 words) such as "Take your time looking. Anything standing out?" Do not describe the outfits again, do not pick one for them, and do not call a tool.',
 ];
 
 export const SECOND_CHECKIN_INSTRUCTIONS: readonly string[] = [
-  'Still quiet from the shopper. Give one last calm, zero-pressure line in different words—say you are right here whenever they are ready, or they can tap "Type instead".',
-  'Still quiet from the shopper. Give one last calm, breezy line in different words—say take all the time they need and jump back in by voice or "Type instead" whenever they want.',
-  'Still quiet from the shopper. Give one last calm, gentle line in different words—offer to pick a favourite for them or wait until they talk or tap "Type instead" when ready.',
+  'Still quiet from the shopper, so they may have missed your question. Ask it once more in a few different words, then say they can also tap "Type instead". Two short sentences at most. Do not answer it for them and do not call a tool.',
+  'Still quiet from the shopper, so they may have missed your question. Say you are right here whenever they are ready, ask it again in a few different words, and mention "Type instead". Two short sentences at most. Do not answer it for them and do not call a tool.',
 ];
 
 export const EXPRESS_FIRST_CHECKIN_INSTRUCTIONS: readonly string[] = [
@@ -76,6 +90,14 @@ export const EXPRESS_SECOND_CHECKIN_INSTRUCTIONS: readonly string[] = [
 
 const GOODBYE_RE =
   /\b(?:goodbye|good bye|bye(?:-bye)?|see ya|see you(?: soon| later| next time)?|talk (?:to you )?soon|take care|catch you later|have a (?:great|good|lovely|wonderful|amazing) (?:night|evening|day|weekend|one)|enjoy (?:your|the) (?:night|evening|party|event|wedding|trip))\b/i;
+
+const SHOPPER_CLOSING_RE =
+  /\b(?:that'?s (?:it|all|everything)|i'?m (?:all set|good|done)|we'?re (?:done|all set)|good ?bye|bye)\b/i;
+
+/** "That's it, thanks Alice." A question or a new request in the same breath is not a goodbye. */
+export function isShopperClosing(text: string): boolean {
+  return SHOPPER_CLOSING_RE.test(text) && text.trim().length <= 80 && !/\?|\b(?:can|could|show|add|swap|look|want|need)\b/i.test(text);
+}
 
 /**
  * Returns true when an assistant utterance is a closing farewell rather than
@@ -104,6 +126,10 @@ export interface SilenceCheckInOptions {
   secondDelayMs?: number;
   deadAirMs?: number;
   cycleCooldownMs?: number;
+  /** Used instead of firstDelayMs while outfits are on screen and none is picked. */
+  lookingDelayMs?: number;
+  /** True while the shopper's mic is live, before any words have arrived. */
+  isShopperTalking?: () => boolean;
   maxCheckIns?: number;
   maxCheckInsPerCall?: number;
   initialAgentState?: AgentStateValue;
@@ -125,6 +151,8 @@ export interface SilenceCheckIn {
   onToolStart(callId: string): void;
   onToolEnd(callId: string): void;
   onExternalReply(): void;
+  /** The shopper is wrapping up ("that's it, thanks"): no more check-ins until they speak again. */
+  onShopperClosing(): void;
   dispose(): void;
   readonly checkInCount: number;
   readonly totalCheckInCount: number;
@@ -135,7 +163,8 @@ export interface SilenceCheckIn {
 /**
  * Notices when the shopper has gone quiet after Alice finishes asking a question:
  * - Only arms when Alice's last finished line ended with a question mark.
- * - First check-in after ~9s, second ~12s later in different words, then quiet
+ * - First check-in after ~9s (5s on live calls, 10s while outfits are being looked at), put off
+ *   while the shopper's mic is live; second ~12s later in different words, then quiet
  *   until the shopper speaks again.
  * - Also runs a separate 15s dead-air guard when neither side has spoken, no tool
  *   is running, and no reveal beat is pending, sending one short next-step line
@@ -150,6 +179,7 @@ export function createSilenceCheckIn(options: SilenceCheckInOptions): SilenceChe
   const logFn = options.log ?? calllog;
   const nowFn = options.now ?? (() => Date.now());
   const firstDelayMs = Math.max(0, options.firstDelayMs ?? DEFAULT_SILENCE_FIRST_MS);
+  const lookingDelayMs = Math.max(0, options.lookingDelayMs ?? firstDelayMs);
   const secondDelayMs = Math.max(0, options.secondDelayMs ?? DEFAULT_SILENCE_SECOND_MS);
   const deadAirMs = Math.max(0, options.deadAirMs ?? DEFAULT_DEAD_AIR_MS);
   const cycleCooldownMs = Math.max(0, options.cycleCooldownMs ?? DEFAULT_SILENCE_COOLDOWN_MS);
@@ -170,6 +200,7 @@ export function createSilenceCheckIn(options: SilenceCheckInOptions): SilenceChe
   let awaitingShopper = false;
   let suppressedAfterGoodbye = false;
   let pendingExternalReply = false;
+  let externalReplyTicket = 0;
   let turnEndedWithQuestion: boolean | null = null;
   let waitingForTranscriptAfterSpeech = false;
   let activeCheckInSpeech = false;
@@ -182,6 +213,7 @@ export function createSilenceCheckIn(options: SilenceCheckInOptions): SilenceChe
   let secondWordingIdx = 0;
   let armedAt = 0;
   let deadAirArmedAt = 0;
+  let talkingRechecks = 0;
   let syntheticToolCounter = 0;
 
   const activeTools = new Set<string>();
@@ -235,8 +267,25 @@ export function createSilenceCheckIn(options: SilenceCheckInOptions): SilenceChe
     return false;
   }
 
+  function isLookingAtOutfits(): boolean {
+    const state = options.getCallState?.();
+    return Boolean(state && state.pickedLook === null && Array.isArray(state.looks) && state.looks.length > 0);
+  }
+
+  /** The mic is live: put the due check-in off a little. Capped, so a noisy room cannot block it. */
+  function waitForTalking(): boolean {
+    if (!options.isShopperTalking?.() || talkingRechecks >= MAX_TALKING_RECHECKS) {
+      talkingRechecks = 0;
+      return false;
+    }
+    if (talkingRechecks === 0) logFn(options.room, 'silence_checkin_waiting', { reason: 'mic_live' });
+    talkingRechecks += 1;
+    return true;
+  }
+
   function pickInstruction(nextCount: number): string {
     const express = Boolean(options.isExpress?.());
+    if (nextCount === 1 && !express && isLookingAtOutfits()) return LOOKING_CHECKIN_INSTRUCTIONS[0]!;
     if (nextCount === 1) {
       const pool = express ? EXPRESS_FIRST_CHECKIN_INSTRUCTIONS : FIRST_CHECKIN_INSTRUCTIONS;
       const text = pool[firstWordingIdx % pool.length]!;
@@ -253,7 +302,7 @@ export function createSilenceCheckIn(options: SilenceCheckInOptions): SilenceChe
     if (checkInCount > 0) {
       return secondDelayMs;
     }
-    let delay = firstDelayMs;
+    let delay = isLookingAtOutfits() ? lookingDelayMs : firstDelayMs;
     if (lastCycleEndedAt !== null) {
       const remainingCooldown = lastCycleEndedAt + cycleCooldownMs - now;
       if (remainingCooldown > delay) {
@@ -282,10 +331,16 @@ export function createSilenceCheckIn(options: SilenceCheckInOptions): SilenceChe
     const now = nowFn();
     const delayMs = computeNextDelayMs(now);
     armedAt = now;
+    talkingRechecks = 0;
 
-    timer = setTimeoutFn(() => {
+    const onDue = () => {
       timer = null;
       if (isBlocked()) return;
+      if (waitForTalking()) {
+        timer = setTimeoutFn(onDue, TALKING_RECHECK_MS);
+        timer.unref?.();
+        return;
+      }
 
       const fireNow = nowFn();
       if (checkInCount === 0 && lastCycleEndedAt !== null) {
@@ -327,7 +382,8 @@ export function createSilenceCheckIn(options: SilenceCheckInOptions): SilenceChe
       if (checkInCount < maxCheckIns && totalCheckInCount < maxCheckInsPerCall && !isBlocked()) {
         scheduleIfReady();
       }
-    }, delayMs);
+    };
+    timer = setTimeoutFn(onDue, delayMs);
     timer.unref?.();
   }
 
@@ -338,10 +394,16 @@ export function createSilenceCheckIn(options: SilenceCheckInOptions): SilenceChe
     const now = nowFn();
     const delayMs = computeDeadAirDelayMs(now);
     deadAirArmedAt = now;
+    talkingRechecks = 0;
 
-    deadAirTimer = setTimeoutFn(() => {
+    const onDue = () => {
       deadAirTimer = null;
       if (isDeadAirBlocked()) return;
+      if (waitForTalking()) {
+        deadAirTimer = setTimeoutFn(onDue, TALKING_RECHECK_MS);
+        deadAirTimer.unref?.();
+        return;
+      }
 
       const fireNow = nowFn();
       if (lastCycleEndedAt !== null) {
@@ -379,7 +441,8 @@ export function createSilenceCheckIn(options: SilenceCheckInOptions): SilenceChe
           error: err instanceof Error ? err : new Error(String(err)),
         });
       }
-    }, delayMs);
+    };
+    deadAirTimer = setTimeoutFn(onDue, delayMs);
     deadAirTimer.unref?.();
   }
 
@@ -588,6 +651,13 @@ export function createSilenceCheckIn(options: SilenceCheckInOptions): SilenceChe
       }
     },
 
+    onShopperClosing(): void {
+      if (disposed) return;
+      suppressedAfterGoodbye = true;
+      awaitingShopper = false;
+      cancelAllTimers();
+    },
+
     onToolStart(callId: string): void {
       if (disposed) return;
       const key = callId || `__tool_${++syntheticToolCounter}`;
@@ -616,6 +686,14 @@ export function createSilenceCheckIn(options: SilenceCheckInOptions): SilenceChe
     onExternalReply(): void {
       if (disposed) return;
       pendingExternalReply = true;
+      const ticket = ++externalReplyTicket;
+      const expiry = setTimeoutFn(() => {
+        // Gemini sometimes never speaks the reply it was asked for: stop waiting for it.
+        if (disposed || !pendingExternalReply || ticket !== externalReplyTicket) return;
+        pendingExternalReply = false;
+        if (agentState === 'listening' || agentState === 'idle') scheduleDeadAirIfReady();
+      }, EXTERNAL_REPLY_EXPIRY_MS);
+      (expiry as { unref?: () => void } | null)?.unref?.();
       awaitingShopper = false;
       waitingForTranscriptAfterSpeech = false;
       turnEndedWithQuestion = null;

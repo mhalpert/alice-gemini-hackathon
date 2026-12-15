@@ -8,9 +8,10 @@ export const INTERRUPT_TOOL_NAMES = new Set([
   'show_on_me',
   'swap_piece',
   'pick_outfit',
-  'build_outfits',
   'show_product',
 ]);
+// build_outfits is delivered WHEN_IDLE: library looks land in under a second, and interrupting cut
+// her off after one word ("Scanning"). She finishes her line, then presents.
 
 export const SILENT_TOOL_NAMES = new Set([
   'set_department',
@@ -56,6 +57,71 @@ export interface PatchableRealtimeSession {
 }
 
 export type PatchLogFn = (room: string, ev: string, data?: Record<string, unknown>) => void;
+
+export type SpeechVerdict = 'play' | 'drop' | 'wait';
+
+export interface SpeechInfo {
+  /** No more words are coming. */
+  complete: boolean;
+  waitedMs: number;
+  /** This speech comes right after a tool call in the same turn, so possibly before its result. */
+  afterTool: boolean;
+}
+
+/** Direct line to Gemini for one session, for when the framework would wait for a muted line to end. */
+export interface SpeechControl {
+  /** She is generating words that will not be heard. */
+  isMuted(): boolean;
+  /** Her next words are being held back, not yet heard. */
+  isHolding(): boolean;
+  /** Nothing has been heard since the last tool call. */
+  isSilentSinceToolCall(): boolean;
+  /** Stops whatever is being generated and asks for this instead. */
+  askNow(instructions: string): void;
+  /** Hands over a finished tool result at once; the framework's own copy is then left out. */
+  deliverResult(params: { callId: string; name: string; output: string }): void;
+}
+
+/** The same result text again this soon comes from a call Gemini made twice. */
+const REPEAT_RESULT_MS = 15_000;
+
+const CONTROL_SYMBOL = Symbol('aliceSpeechControl');
+
+export function getSpeechControl(rtSession: unknown): SpeechControl | null {
+  if (!rtSession || typeof rtSession !== 'object') return null;
+  return (rtSession as { [CONTROL_SYMBOL]?: SpeechControl })[CONTROL_SYMBOL] ?? null;
+}
+
+/** Speech starting this soon after a result was handed over was already on its way. */
+const ALREADY_COMING_MS = 350;
+/** Gemini streams a line without pauses, so speech after a gap this long is a new line. */
+const NEW_LINE_GAP_MS = 350;
+/** Longest wait for Gemini to confirm it stopped a line. */
+const STOPPING_MAX_MS = 3_000;
+
+/** How often held speech is judged again when no new words arrive. */
+export const SPEECH_HOLD_TICK_MS = 200;
+/** Held speech is always let through after this long. */
+export const SPEECH_HOLD_MAX_MS = 4_000;
+
+/** Tool output reaches Gemini JSON-quoted; gives back the plain text. */
+function unquote(raw: string): string {
+  if (!raw.startsWith('"')) return raw;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return typeof parsed === 'string' ? parsed : raw;
+  } catch {
+    return raw;
+  }
+}
+
+interface ServerContentLike {
+  modelTurn?: unknown;
+  outputTranscription?: { text?: string };
+  turnComplete?: boolean;
+  generationComplete?: boolean;
+  interrupted?: boolean;
+}
 
 export interface PatchResult {
   ok: boolean;
@@ -127,6 +193,21 @@ export function applyRealtimeSessionPatches(
     onWireEvent?: (summary: Record<string, unknown>) => void;
     /** Called once per turn when Alice's live speech turns into tool or prompt talk (see SPEECH_LEAK_RE). */
     onSpeechLeak?: (spokenSoFar: string) => void;
+    /** Called with each piece of Alice's live speech text as it streams in (ahead of playback). */
+    onSpeechText?: (piece: string) => void;
+    /**
+     * Asked once per generation, when its first audio or text arrives and before any of it is
+     * played. Return true to drop the generation's speech entirely. `previousText` is what the
+     * previous generation said; generations that follow a tool call in the same turn never ask.
+     */
+    shouldDropTurn?: (previousText: string) => boolean;
+    /**
+     * Judges a generation's first words before any of them are played: 'play' lets the generation
+     * through, 'drop' silences all of it, 'wait' keeps holding for more words. `complete` is true
+     * when no more words are coming (then 'wait' counts as 'play').
+     */
+    judgeSpeech?: (text: string, info: SpeechInfo) => SpeechVerdict;
+    now?: () => number;
   },
 ): PatchResult {
   const logFn = options.log ?? calllog;
@@ -167,6 +248,11 @@ export function applyRealtimeSessionPatches(
   }
 
   const patched: string[] = [];
+  const deliveredEarly = new Set<string>();
+  const resultNow = options.now ?? Date.now;
+  /** Results already handed to Gemini, and when: it often makes the same call several times. */
+  const sentOutputs = new Map<string, number>();
+  const debugIn = process.env.ALICE_DEBUG_WIRE === '1';
 
   // Patch (a): suppress synthetic handleInputSpeechStarted while startNewGeneration runs.
   if (
@@ -199,6 +285,8 @@ export function applyRealtimeSessionPatches(
         return result;
       }
 
+      result.functionResponses = result.functionResponses.filter((fr) => !(fr.id && deliveredEarly.has(fr.id) && fr.willContinue !== true));
+      if (result.functionResponses.length === 0) return undefined;
       for (const fr of result.functionResponses) {
         if (fr.willContinue === true) {
           continue;
@@ -209,14 +297,20 @@ export function applyRealtimeSessionPatches(
             : typeof fr.response?.result === 'string'
               ? fr.response.result
               : '';
-        const isDuplicateRack =
-          fr.name === 'show_rack' && /^Rack already shown\b/i.test(rawOutput.trim());
+        // Tool output strings reach this point JSON-quoted.
+        const outputText = rawOutput.trim().replace(/^"/, '');
+        const isDuplicateRack = fr.name === 'show_rack' && /^Rack already shown\b/i.test(outputText);
         // A gate refused the call (e.g. pick gate): add it to context without cutting Alice off.
-        const isHeld = /^Held:/.test(rawOutput.trim());
+        const isHeld = /^Held:/.test(outputText);
+        // Gemini often makes the same call twice; the second copy of a result needs no second answer.
+        const plain = unquote(rawOutput).trim();
+        const isRepeat = plain !== '' && resultNow() - (sentOutputs.get(plain) ?? Number.NEGATIVE_INFINITY) < REPEAT_RESULT_MS;
+        if (plain) sentOutputs.set(plain, resultNow());
         if (
           (typeof fr.name === 'string' && SILENT_TOOL_NAMES.has(fr.name)) ||
           isDuplicateRack ||
           isHeld ||
+          isRepeat ||
           options.shouldSilenceToolResult?.(fr) === true
         ) {
           fr.scheduling = FunctionResponseScheduling.SILENT;
@@ -237,33 +331,211 @@ export function applyRealtimeSessionPatches(
   const anyTarget = target as unknown as {
     handleServerContent?: (sc: unknown) => unknown;
     startNewGeneration?: (...args: unknown[]) => unknown;
+    handleToolCall?: (toolCall: unknown) => unknown;
   };
-  if (options.onSpeechLeak && typeof anyTarget.handleServerContent === 'function') {
+  let verdict: 'ask' | 'hold' | 'play' | 'drop' = 'ask';
+  let previousText = '';
+  let toolCalledSinceSpeech = false;
+  const nowFn = options.now ?? Date.now;
+  // Speech held back before playback, and how to let it through (set by the content handler below).
+  let held: Array<Record<string, unknown>> = [];
+  let heldText = '';
+  let heldSince = 0;
+  let holdTimer: ReturnType<typeof setInterval> | null = null;
+  let deliver: ((sc: unknown) => unknown) | null = null;
+  // Words from a line that was stopped keep arriving until Gemini confirms: 'stopping' mutes them.
+  let stoppingSince: number | null = null;
+  let deliveredAt = Number.NEGATIVE_INFINITY;
+  let turnOpen = false;
+  let lastSpeechAt = Number.NEGATIVE_INFINITY;
+  let heardSinceToolCall = false;
+  const stopping = () => {
+    if (stoppingSince !== null && nowFn() - stoppingSince > STOPPING_MAX_MS) stoppingSince = null;
+    return stoppingSince !== null;
+  };
+  const endHold = (next: 'play' | 'drop') => {
+    if (holdTimer) clearInterval(holdTimer);
+    holdTimer = null;
+    const pieces = held;
+    held = [];
+    heldText = '';
+    verdict = next;
+    if (next !== 'play') return;
+    previousText = '';
+    toolCalledSinceSpeech = false;
+    for (const piece of pieces) deliver?.(piece);
+  };
+  const judgeHeld = (complete: boolean) => {
+    if (verdict !== 'hold') return;
+    const waitedMs = nowFn() - heldSince;
+    const info = { complete, waitedMs, afterTool: toolCalledSinceSpeech };
+    const answer = waitedMs >= SPEECH_HOLD_MAX_MS ? 'play' : (options.judgeSpeech?.(heldText, info) ?? 'play');
+    // The judge may have stopped the line itself (askNow).
+    if (verdict !== 'hold') return;
+    if (answer === 'wait' && !complete) return;
+    endHold(answer === 'drop' ? 'drop' : 'play');
+  };
+  if ((options.shouldDropTurn || options.judgeSpeech) && typeof anyTarget.startNewGeneration === 'function') {
+    const origStart = anyTarget.startNewGeneration;
+    anyTarget.startNewGeneration = function (this: unknown, ...args: unknown[]) {
+      // Words held over a tool call carry on into the generation that follows it.
+      if (!(verdict === 'hold' && toolCalledSinceSpeech)) {
+        judgeHeld(true);
+        verdict = 'ask';
+      }
+      return origStart.apply(this, args);
+    };
+    if (typeof anyTarget.handleToolCall === 'function') {
+      const origToolCall = anyTarget.handleToolCall;
+      anyTarget.handleToolCall = function (this: unknown, toolCall: unknown) {
+        toolCalledSinceSpeech = true;
+        heardSinceToolCall = false;
+        return origToolCall.call(this, toolCall);
+      };
+    }
+  }
+  if ((options.onSpeechLeak || options.onSpeechText || options.shouldDropTurn || options.judgeSpeech) && typeof anyTarget.handleServerContent === 'function') {
     const origHandle = anyTarget.handleServerContent;
     let spoken = '';
     let fired = false;
+    // Speech that is really going to be played.
+    const play = function (self: unknown, sc: unknown) {
+      const content = sc as ServerContentLike | null;
+      const piece = content?.outputTranscription?.text;
+      if (content?.modelTurn || piece) heardSinceToolCall = true;
+      if (typeof piece === 'string' && piece) {
+        spoken += piece;
+        previousText += piece;
+        options.onSpeechText?.(piece);
+        if (!fired && SPEECH_LEAK_RE.test(spoken)) {
+          fired = true;
+          options.onSpeechLeak?.(spoken.slice(-300));
+        }
+      }
+      if (content?.turnComplete || content?.generationComplete) {
+        spoken = '';
+        fired = false;
+      }
+      return origHandle.call(self, sc);
+    };
     anyTarget.handleServerContent = function (this: unknown, sc: unknown) {
+      const content = sc as ServerContentLike | null;
+      let toPlay: unknown = sc;
       try {
-        const content = sc as { outputTranscription?: { text?: string }; turnComplete?: boolean; generationComplete?: boolean } | null;
-        const piece = content?.outputTranscription?.text;
-        if (typeof piece === 'string' && piece) {
-          spoken += piece;
-          if (!fired && SPEECH_LEAK_RE.test(spoken)) {
-            fired = true;
-            options.onSpeechLeak?.(spoken.slice(-300));
+        const hasSpeech = Boolean(content?.modelTurn || content?.outputTranscription);
+        const ended = Boolean(content?.interrupted || content?.turnComplete || content?.generationComplete);
+        const gapMs = nowFn() - lastSpeechAt;
+        if (debugIn && (ended || (hasSpeech && gapMs > 250))) {
+          logFn(options.room, 'wire_in', {
+            ...(content?.interrupted ? { interrupted: true } : {}),
+            ...(content?.turnComplete ? { turn_complete: true } : {}),
+            ...(content?.generationComplete ? { generation_complete: true } : {}),
+            ...(hasSpeech ? { speech_after_ms: Number.isFinite(gapMs) ? Math.round(gapMs) : null } : {}),
+            verdict,
+            stopping: stoppingSince !== null,
+          });
+        }
+        if (hasSpeech && stoppingSince !== null && gapMs > NEW_LINE_GAP_MS && nowFn() - deliveredAt >= ALREADY_COMING_MS) {
+          // The stopped line dried up without an end marker: this is the answer.
+          stoppingSince = null;
+          verdict = 'ask';
+        }
+        if (hasSpeech && nowFn() - deliveredAt < ALREADY_COMING_MS && verdict !== 'play') stoppingSince ??= nowFn();
+        if (hasSpeech) {
+          turnOpen = true;
+          lastSpeechAt = nowFn();
+        }
+        if (ended) turnOpen = false;
+        // Keep everything but the audio and text (end-of-turn markers, the shopper's transcript).
+        const silent = () => ({ ...(sc as object), modelTurn: undefined, outputTranscription: undefined });
+        if (stopping()) {
+          if (ended) {
+            stoppingSince = null;
+            deliveredAt = Number.NEGATIVE_INFINITY;
+            verdict = 'ask';
+          }
+          return play(this, hasSpeech ? silent() : sc);
+        }
+        if (hasSpeech && verdict === 'ask') {
+          if (!toolCalledSinceSpeech && options.shouldDropTurn?.(previousText)) {
+            verdict = 'drop';
+          } else if (options.judgeSpeech) {
+            verdict = 'hold';
+            heldSince = nowFn();
+            deliver = (piece) => play(this, piece);
+            holdTimer = setInterval(() => {
+              try {
+                judgeHeld(false);
+              } catch {
+                endHold('play');
+              }
+            }, SPEECH_HOLD_TICK_MS);
+            (holdTimer as { unref?: () => void }).unref?.();
+          } else {
+            verdict = 'play';
+            previousText = '';
+            toolCalledSinceSpeech = false;
           }
         }
-        if (content?.turnComplete || content?.generationComplete) {
-          spoken = '';
-          fired = false;
+        if (verdict === 'hold') {
+          if (hasSpeech) held.push({ modelTurn: content?.modelTurn, outputTranscription: content?.outputTranscription });
+          heldText += content?.outputTranscription?.text ?? '';
+          // The shopper spoke over words she has not said yet: they are simply never said.
+          if (content?.interrupted) endHold('drop');
+          else judgeHeld(Boolean(content?.turnComplete || content?.generationComplete));
+          toPlay = silent();
+        } else if (verdict === 'drop' && hasSpeech) {
+          toPlay = silent();
         }
       } catch {
         // The guard must never break the call.
+        if (verdict === 'hold') endHold('play');
       }
-      return origHandle.call(this, sc);
+      return play(this, toPlay);
     };
     patched.push('handleServerContent');
   }
+
+  const stopCurrentLine = () => {
+    if (verdict === 'hold') endHold('drop');
+    if (turnOpen && nowFn() - lastSpeechAt < NEW_LINE_GAP_MS) stoppingSince = nowFn();
+    else {
+      stoppingSince = null;
+      verdict = 'ask';
+    }
+  };
+  (target as unknown as { [CONTROL_SYMBOL]?: SpeechControl })[CONTROL_SYMBOL] = {
+    isMuted: () => stopping() || (verdict === 'drop' && turnOpen),
+    isHolding: () => verdict === 'hold',
+    isSilentSinceToolCall: () => !heardSinceToolCall,
+    askNow(instructions) {
+      stopCurrentLine();
+      target.sendClientEvent?.({
+        type: 'content',
+        value: { turns: [{ role: 'user', parts: [{ text: `<instructions>\n${instructions}\n</instructions>` }] }], turnComplete: true },
+      });
+    },
+    deliverResult({ callId, name, output }) {
+      deliveredEarly.add(callId);
+      sentOutputs.set(output.trim(), nowFn());
+      // What follows answers the result: it is a new line, not talk from before it.
+      toolCalledSinceSpeech = false;
+      // Silent plus an instruction: with INTERRUPT she went on from the middle of a sentence that
+      // nobody had heard ("...real store racks for pieces in budget").
+      target.sendClientEvent?.({
+        type: 'tool_response',
+        value: {
+          functionResponses: [
+            { id: callId, name, response: { output }, willContinue: false, scheduling: FunctionResponseScheduling.SILENT },
+          ],
+        },
+      });
+      this.askNow(
+        `The ${name} result just arrived. Nothing you said since the shopper's last words was heard, so start a new sentence. Do what the result says and tell the shopper the outcome now. If it needs another tool call, make it.`,
+      );
+      deliveredAt = nowFn();
+    },
+  };
 
   // Trial only: ALICE_DEBUG_WIRE=1 logs every non-audio event the agent sends to Gemini Live
   // (`wire_out`), so an unexpected Alice turn can be traced back to what was sent just before it.

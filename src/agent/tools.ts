@@ -361,6 +361,10 @@ export interface ToolRuntimeOptions {
    * Off by default; the worker turns it on (ALICE_ANSWER_GATE=0 disables).
    */
   answerGate?: boolean;
+  /** A gate held this tool until the shopper answers (see followups.ts). */
+  onHeld?: (name: string) => void;
+  /** The budget gate: 'checking' while it looks for a budget, then 'ok' or 'missing'. */
+  onBudgetGate?: (status: 'checking' | 'ok' | 'missing') => void;
   /**
    * Runs before a tool. Returns null when nothing applies (the tool starts at once); otherwise a
    * promise of a string to use as the result instead of running the tool, or of null to run it.
@@ -380,9 +384,9 @@ const PICK_GATE_POLL_MS = 100;
 export const PICK_GATE_HELD_TEXT =
   'Held: no look was picked. Only the shopper chooses the look, and they have not answered yet. Do not call pick_outfit again and do not walk through any look until they name one. If you have not asked which look they want, ask once in one short line; otherwise say nothing and wait.';
 export const BUDGET_GATE_HELD_TEXT =
-  'Held: build_outfits was not run. The shopper has not given a budget yet. Ask just "What\'s the budget?" in one short line, then wait for their answer before building.';
+  'Held: build_outfits was not run, so nothing is being searched: the shopper has not given a budget. Never guess one. Ask for the budget in one short line, then wait for their answer before building.';
 export const SWAP_GATE_HELD_TEXT =
-  'Held: swap_piece was not run. The shopper has not agreed to a specific product from the search yet. Name ONE result (real name and price), ask yes or no, and call swap_piece with its pick number only after they say yes.';
+  'Not run yet: swap_piece is waiting on the shopper. They have not agreed to a specific product from the search yet. Name ONE result (real name and price), ask yes or no, and call swap_piece with its pick number only after they say yes.';
 /** Words that mean the shopper gave, or waived, a budget. */
 const BUDGET_CUE_RE =
   /\$\s?\d|\b\d{2,5}\b|\bhundred\b|\bthousand\b|\bgrand\b|\bbucks\b|\bdollars?\b|\bbudget\b|no (?:limit|budget)|doesn'?t matter|don'?t care|whatever|you (?:pick|decide|choose)|surprise me/i;
@@ -1360,13 +1364,27 @@ export function createAgentTools(options: ToolRuntimeOptions) {
     return waitUntil(() => stateStore.getShopperTurnCount() > turnCount);
   }
 
+  /** Holds so far for Alice's current open question. */
+  let answerHoldTurn = -1;
+  let answerHolds = 0;
+  const MAX_ANSWER_HOLDS = 2;
+
   /** Answer gate (see ToolRuntimeOptions.answerGate). */
   function answerGateHold(name: string): Promise<string | null> | null {
     if (!options.answerGate || !ANSWER_GATED_TOOLS.has(name) || stateStore.get().express) return null;
     if (!stateStore.hasOpenAliceQuestion()) return null;
+    const turn = stateStore.getShopperTurnCount();
+    if (turn !== answerHoldTurn) {
+      answerHoldTurn = turn;
+      answerHolds = 0;
+    }
+    // Never a dead end: if she insists, the question was probably already settled.
+    if (answerHolds >= MAX_ANSWER_HOLDS) return null;
     return waitUntil(() => !stateStore.hasOpenAliceQuestion()).then((answered) => {
       if (answered) return null;
+      answerHolds += 1;
       logFn(options.room, 'answer_gate', { tool: name, blocked: true });
+      options.onHeld?.(name);
       return answerGateHeldText(name);
     });
   }
@@ -2193,10 +2211,13 @@ export function createAgentTools(options: ToolRuntimeOptions) {
 
         // Budget gate: the first build waits for the shopper to give (or waive) a budget.
         if (options.answerGate && !stateStore.get().express && stateStore.get().budget.given === null) {
+          options.onBudgetGate?.('checking');
           const gaveBudget = await waitUntil(() => shopperGaveBudget(stateStore.getRecentShopperTurns()));
+          options.onBudgetGate?.(gaveBudget ? 'ok' : 'missing');
           if (!gaveBudget) {
             wrapper.invalidate();
             logFn(options.room, 'budget_gate', { occasion, budget_usd, blocked: true });
+            options.onHeld?.('build_outfits');
             return BUDGET_GATE_HELD_TEXT;
           }
         }
@@ -2717,6 +2738,7 @@ export function createAgentTools(options: ToolRuntimeOptions) {
           if (!agreed) {
             wrapper.invalidate();
             logFn(options.room, 'swap_gate', { pick, blocked: true });
+            options.onHeld?.('swap_piece');
             return SWAP_GATE_HELD_TEXT;
           }
         }

@@ -6,6 +6,20 @@ type TimerHandle = unknown;
 /** "Adding large and size eleven", "tossing it in the bag" — not "putting the boots on you". */
 const BAG_PROMISE_RE = /\badding\b|\bbag(?:ging)?\b/i;
 
+/** "I'll get those pieces bagged up", "let me toss that in your bag", "I'll bag it for you". */
+const BAG_FUTURE_RE =
+  /\b(?:i['\u2019]?ll|i['\u2019]?m|let me|let['\u2019]?s|gonna|going to)\s+(?:\w+\s+){0,2}?(?:get|getting|add|put|putting|toss|tossing|throw|throwing|drop|dropping|pop|popping|load|loading)\b[^.?!]*\bbag(?:ged|ging)?\b|\b(?:i['\u2019]?ll|let me|gonna|going to)\s+(?:\w+\s+){0,2}?bag\s+(?:it|that|this|those|these|them|the|your)\b/i;
+/** She is asking for sizes or offering, not promising. */
+const BAG_NOT_YET_RE =
+  /\?|\b(?:need|want me|what(?:'s| are| is)|tell me|give me|hit me|drop (?:me )?your|once you|as soon as|so i can|if you)\b/i;
+
+/** True when Alice says she is putting something in the bag now (so a tool call must follow). */
+export function isBagPromise(text: string): boolean {
+  const clean = text.trim().replace(/\s+/g, ' ');
+  if (isPreResultAddingLine(clean) && BAG_PROMISE_RE.test(clean)) return true;
+  return clean.length <= 240 && BAG_FUTURE_RE.test(clean) && !BAG_NOT_YET_RE.test(clean) && !/\$\d/.test(clean);
+}
+
 export interface BagClaimGuardOptions {
   room: string;
   generateReply: (opts: { instructions: string }) => unknown;
@@ -67,7 +81,7 @@ export function createBagClaimGuard(options: BagClaimGuardOptions): BagClaimGuar
 
     onAssistantMessage(text: string): void {
       if (disposed || fires >= maxFires) return;
-      if (!isPreResultAddingLine(text) || !BAG_PROMISE_RE.test(text)) return;
+      if (!isBagPromise(text)) return;
       if (nowFn() - lastBagCallAt < lookbackMs) return;
       cancel();
       pendingLine = text;

@@ -36,10 +36,42 @@ SCENARIOS.consider = [
   { gap: 40, text: 'I like the second one.' },
   { gap: 14, text: 'Okay.' },
 ];
+// Modelled on Mike's local calls of 2026-12-15: occasion without a budget, pick, skip the try-on,
+// bag, swap a piece, then a second occasion and bag that too.
+SCENARIOS.fullcall = [
+  { gap: 8, text: "Hey Alice, I'm Mike." },
+  { gap: 24, text: 'I need something for a beach vacation.' },
+  { gap: 11, text: "Let's call it five hundred dollars." },
+  { gap: 32, text: 'Can we look at the second one?' },
+  { gap: 36, text: "No, that's okay. Can you add this to my bag?" },
+  { gap: 10, text: 'Size large top, size thirty six waist, and size twelve shoes.' },
+  { gap: 24, text: 'Can you swap the shoes for something else?' },
+  { gap: 14, text: "Yes, let's do that." },
+  { gap: 22, text: 'Great. Can we also look at some outfits for dinner in the evening?' },
+  { gap: 45, text: 'Can we look at the first one?' },
+  { gap: 36, text: 'Can you add that to my bag too?' },
+  { gap: 22, text: "That's it, thanks Alice." },
+];
+// Check-in timing: a long answer that starts just before the 5 s check-in is due (she must not talk
+// over it), then no answer at all (she must check in).
+SCENARIOS.slowtalker = [
+  { gap: 9, text: "Hi Alice, so, my name is Sam, and honestly I have been putting this off for weeks because I never know what to wear, and my sister told me I should just give you a try." },
+  { gap: 45, text: "Sorry, I was thinking. I'm after something for a birthday dinner, nothing too formal, probably around three hundred dollars, and I would rather not wear a tie if I can avoid it." },
+  { gap: 45, text: 'I like the first one.' },
+  { gap: 20, text: 'Okay, thanks.' },
+];
 const name = process.argv[2] ?? 'hesitant';
 const LINES = SCENARIOS[name]!;
 const ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_API_KEY, httpOptions: { apiVersion: 'v1beta' } });
 const RATE = 24_000;
+/** SCENARIO_VOICE=mac: the Mac's built-in voice, free and without a quota. Raw 24 kHz mono PCM. */
+function macVoice(text: string): Buffer {
+  const aiff = `data/scen/.say-${process.pid}.aiff`;
+  spawnSync('say', ['-o', aiff, text]);
+  const r = spawnSync('ffmpeg', ['-loglevel', 'error', '-i', aiff, '-f', 's16le', '-ar', String(RATE), '-ac', '1', '-'], { maxBuffer: 64 * 1024 * 1024 });
+  fs.rmSync(aiff, { force: true });
+  return r.stdout as Buffer;
+}
 const segs: Buffer[] = [];
 const timeline: { start: number; end: number; text: string }[] = [];
 let t = 0;
@@ -47,6 +79,7 @@ for (const line of LINES) {
   segs.push(Buffer.alloc(Math.round(line.gap * RATE) * 2));
   t += line.gap;
   let pcm = Buffer.alloc(0);
+  if (process.env.SCENARIO_VOICE === 'mac') pcm = macVoice(line.text);
   for (let attempt = 0; attempt < 4 && pcm.length === 0; attempt++) {
     try {
       const r = await ai.models.generateContent({

@@ -90,14 +90,18 @@ test('patch (b) schedules set_department/remember SILENT, priority tools INTERRU
   const out = fakeSession.getToolResultsForRealtime!({}, false);
   const byId = new Map(out!.functionResponses!.map((fr) => [fr.id, fr]));
 
-  // All 6 priority tools (final results) become INTERRUPT.
-  for (const id of ['1', '3', '4', '5', '6', '7']) {
+  // build_outfits waits for her to finish: interrupting cut her off after one word.
+  assert.equal(INTERRUPT_TOOL_NAMES.has('build_outfits'), false);
+  assert.equal(byId.get('1')!.scheduling, FunctionResponseScheduling.WHEN_IDLE);
+
+  // All 5 priority tools (final results) become INTERRUPT.
+  for (const id of ['3', '4', '5', '6', '7']) {
     const fr = byId.get(id)!;
     assert.ok(INTERRUPT_TOOL_NAMES.has(fr.name!));
     assert.equal(fr.scheduling, FunctionResponseScheduling.INTERRUPT, `expected INTERRUPT for ${fr.name}`);
   }
 
-  // Interim willContinue: true stays WHEN_IDLE even for a priority tool.
+  // Interim willContinue: true stays WHEN_IDLE.
   assert.equal(byId.get('2')!.scheduling, FunctionResponseScheduling.WHEN_IDLE);
 
   // set_department and remember become SILENT so their results do not trigger a repeated model turn.
@@ -333,4 +337,39 @@ test('speech leak pattern: catches tool, schema and instruction talk, not normal
   ]) {
     assert.ok(!SPEECH_LEAK_RE.test(ok), ok);
   }
+});
+
+test('an unprompted turn is dropped before playback; its end markers still go through', async () => {
+  const { applyRealtimeSessionPatches } = await import('../src/agent/patches.ts');
+  const seen: Array<Record<string, unknown>> = [];
+  const session = {
+    startNewGeneration() {},
+    handleInputSpeechStarted() {},
+    getToolResultsForRealtime() { return undefined; },
+    handleToolCall() {},
+    handleServerContent(sc: Record<string, unknown>) { seen.push(sc); },
+  };
+  const asked: string[] = [];
+  applyRealtimeSessionPatches(session, {
+    room: 'r-drop', log: () => {}, errorLog: () => {},
+    shouldDropTurn: (previous) => { asked.push(previous); return previous.trim().endsWith('?'); },
+  });
+  const say = (text: string, extra = {}) => session.handleServerContent({ modelTurn: { parts: [1] }, outputTranscription: { text }, ...extra });
+
+  session.startNewGeneration();
+  say('Dressing for an occasion, ');
+  say('or one specific item?', { turnComplete: true });
+  session.startNewGeneration(); // Gemini starts again on its own
+  say('Got it, we are');
+  say(' dressing for', { turnComplete: true });
+  assert.deepEqual(asked, ['', 'Dressing for an occasion, or one specific item?'], 'asked once per generation');
+  assert.equal(seen[2]!.modelTurn, undefined);
+  assert.equal(seen[2]!.outputTranscription, undefined);
+  assert.equal(seen[3]!.turnComplete, true);
+
+  // A generation that follows a tool call belongs to the same reply: never dropped.
+  (session.handleToolCall as (t?: unknown) => void)({});
+  session.startNewGeneration();
+  say('Looks are up!');
+  assert.deepEqual(seen[4]!.outputTranscription, { text: 'Looks are up!' });
 });

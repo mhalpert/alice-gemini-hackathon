@@ -44,10 +44,15 @@ interface PendingNudge {
   preResultSpeechActive: boolean;
   ignorePreResultMessages: number;
   awaitingBagConfirmation: boolean;
+  /** The bag only needs sizes: asking for them is the answer. */
+  needsSizes: boolean;
 }
 
 const BAG_CONFIRMATION_RE =
   /\$\d|\bdollars?\b|\btotal\b|\bcomes to\b|\bcheckout\b|\blinks?\b|\bon the page\b|\bon your screen\b|\b(?:is|are|it's|they're)\s+in\s+(?:your|the)\s+bag\b|\bi(?:'ve| have)\s+added\b|\ball\s+\w+\s+(?:pieces|items)\b|\bnot\s+added\b|\bsold\s+out\b|\bout\s+of\s+stock\b|\bcould(?:n't| not)\b|\bexceeds?\b|\bcap(?:ped)?\b|\bmissing\b|\?/i;
+
+/** She has read out what is in the bag (the total, the links, what sold out). */
+export const BAG_RESULT_TOLD_RE = /\$\s?\d|\bcheckout links?\b|\bsold out\b|\b(?:bagged|in (?:the|your) bag) for\b/i;
 
 const PRE_RESULT_ADDING_RE =
   /\b(?:adding|putting|tossing|dropping|throwing|popping|grabbing)\b|\b(?:add|put)\s+(?:this|that|it|them|look|the\s+look)\b/i;
@@ -65,6 +70,8 @@ export function isPreResultAddingLine(text: string): boolean {
 
 export function buildNudgeInstruction(toolName: string, resultText: string): string | null {
   if (!NUDGE_TOOL_NAMES.has(toolName)) return null;
+  // A held call has no result: asking her to present one made her invent outfits.
+  if (/^"?(?:Held|Not run yet):/.test(resultText.trim())) return null;
 
   if (toolName === 'build_outfits') {
     const trimmed = resultText.trim();
@@ -192,6 +199,7 @@ export function createToolResultNudger(options: ToolResultNudgerOptions): ToolRe
         preResultSpeechActive: isAddToBag && speechAlreadyStarted,
         ignorePreResultMessages: speechAlreadyStarted ? 1 : 0,
         awaitingBagConfirmation: false,
+        needsSizes: isAddToBag && /still need sizes/i.test(ev.text),
       };
 
       scheduleIfReady();
@@ -266,6 +274,16 @@ export function createToolResultNudger(options: ToolResultNudgerOptions): ToolRe
     onAssistantMessage(text?: string): void {
       speechCreatedUnfinished = false;
       if (disposed || !pending) return;
+
+      // She can only know the total or what sold out from the result itself, so it is already told.
+      if (
+        pending.tool === 'add_to_bag' &&
+        typeof text === 'string' &&
+        (BAG_RESULT_TOLD_RE.test(text) || (pending.needsSizes && /\bsizes?\b/i.test(text)))
+      ) {
+        clearPending();
+        return;
+      }
 
       if (pending.waitingForAgentIdle || pending.preResultSpeechActive) {
         if (pending.ignorePreResultMessages > 0) {

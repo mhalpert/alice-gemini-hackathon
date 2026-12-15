@@ -88,3 +88,21 @@ test('ignores "putting the boots on you" style lines', () => {
   advance(5000);
   assert.equal(replies.length, 0);
 });
+
+test('isBagPromise: future promises count, requests for sizes, offers and confirmations do not', async () => {
+  const { isBagPromise } = await import('../src/agent/bagguard.ts');
+  for (const yes of [
+    "I'll get those pieces bagged up for you right now.",
+    'Adding large, 36, and 12.',
+    "I'll bag it for you.",
+    'Let me toss that in your bag.',
+  ]) assert.equal(isBagPromise(yes), true, yes);
+  for (const no of [
+    'To bag it up, I just need your top, bottom, and shoe sizes.',
+    "Want me to throw this look in the bag?",
+    "You've got the polo, shorts, and sunglasses in your bag for $236.94.",
+    'Drop your top, bottom, and shoe sizes so I can bag this look.',
+    "I'm obsessed with that leather bag.",
+    "I'm putting the new boots on you.",
+  ]) assert.equal(isBagPromise(no), false, no);
+});

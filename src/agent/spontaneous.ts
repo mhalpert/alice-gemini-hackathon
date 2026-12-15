@@ -22,6 +22,8 @@ export interface SpontaneousTurnGuard {
   onShopperActivity(utteranceId?: string): boolean;
   /** Alice is starting a turn (her state left "listening"). */
   onTurnStart(): TurnDecision;
+  /** Whether anything has prompted the next turn, without using the prompt up. */
+  isPrompted(): boolean;
 }
 
 export function createSpontaneousTurnGuard(): SpontaneousTurnGuard {
@@ -43,6 +45,9 @@ export function createSpontaneousTurnGuard(): SpontaneousTurnGuard {
       shopperSpokeSinceTurnStart = true;
       return true;
     },
+    isPrompted() {
+      return firstTurn || unansweredPrompt || shopperSpokeSinceTurnStart;
+    },
     onTurnStart() {
       const prompted = firstTurn || unansweredPrompt || shopperSpokeSinceTurnStart;
       firstTurn = false;
@@ -63,4 +68,56 @@ export function isPromptingWireEvent(summary: Record<string, unknown>): boolean 
     return responses.some((r) => r.scheduling !== 'SILENT' && r.empty !== true);
   }
   return false;
+}
+
+function normalizeSpeech(text: string): string {
+  return text.toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/** Enough of a turn to tell a replay from a new line that merely shares a short phrase. */
+export const REPLAY_MIN_CHARS = 24;
+/** A turn something asked for may well name the same product again, so it needs a longer match. */
+export const REPLAY_MIN_CHARS_PROMPTED = 45;
+const REPLAY_WINDOW_MS = 60_000;
+
+/** Tells whether a turn's words so far are a replay of something Alice said in the last minute. */
+export function createReplayDetector(now: () => number = Date.now) {
+  let lines: Array<{ at: number; text: string }> = [];
+  const match = (liveText: string): 'none' | 'same' | 'new' => {
+    const live = normalizeSpeech(liveText);
+    if (!live) return 'none';
+    const recent = lines.filter((l) => now() - l.at <= REPLAY_WINDOW_MS).map((l) => l.text).join(' ');
+    return recent.includes(live) ? 'same' : 'new';
+  };
+  return {
+    onFinishedLine(text: string): void {
+      const norm = normalizeSpeech(text);
+      if (norm) lines.push({ at: now(), text: norm });
+      lines = lines.filter((l) => now() - l.at <= REPLAY_WINDOW_MS);
+    },
+    isReplay(liveText: string, minChars = REPLAY_MIN_CHARS): boolean {
+      return match(liveText) === 'same' && normalizeSpeech(liveText).length >= minChars;
+    },
+    /** 'none' before any words, 'same' while every word so far was said in the last minute, else 'new'. */
+    match,
+  };
+}
+
+/** Silent stretch before the first words arrive that a turn may be held for. */
+const HOLD_WITHOUT_WORDS_MS = 600;
+const HOLD_SAME_WORDS_MS = 3_500;
+
+/** Whether a turn's first words may be played, so a replay is dropped instead of cut mid-word. */
+export function judgeForReplay(
+  text: string,
+  info: { complete: boolean; waitedMs: number },
+  opts: { prompted: boolean; detector: ReturnType<typeof createReplayDetector> },
+): 'play' | 'drop' | 'wait' {
+  const match = opts.detector.match(text);
+  if (match === 'new') return 'play';
+  if (match === 'none') return info.complete || info.waitedMs >= HOLD_WITHOUT_WORDS_MS ? 'play' : 'wait';
+  if (opts.detector.isReplay(text, opts.prompted ? REPLAY_MIN_CHARS_PROMPTED : REPLAY_MIN_CHARS)) return 'drop';
+  // A short line said again word for word: fine if something asked for it ("Want to see it on you?").
+  if (info.complete) return opts.prompted ? 'play' : 'drop';
+  return info.waitedMs >= HOLD_SAME_WORDS_MS ? 'play' : 'wait';
 }

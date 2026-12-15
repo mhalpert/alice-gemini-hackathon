@@ -281,6 +281,9 @@ async function runSingleCall(
   try {
     browser = await chromium.launch({
       headless: true,
+      // HARNESS_CHANNEL=chrome uses the installed Google Chrome (own temporary profile) when
+      // Playwright's bundled Chromium is missing.
+      ...(process.env.HARNESS_CHANNEL ? { channel: process.env.HARNESS_CHANNEL } : {}),
       args: [
         '--use-fake-ui-for-media-stream',
         '--use-fake-device-for-media-stream',

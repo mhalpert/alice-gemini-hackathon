@@ -85,6 +85,8 @@ export interface CallState {
   revealsDone: number[];
   sizes: Record<string, string>;
   bag: BagState | null;
+  /** A look was picked after the bag was last filled, so the bag is not about that look. */
+  pickedSinceBag: boolean;
   orderReview: OrderReviewState | null;
   secondOutfitOffered: boolean;
   express: boolean;
@@ -143,6 +145,7 @@ export function createInitialCallState(overrides: Partial<CallState> = {}): Call
     revealsDone: [],
     sizes: {},
     bag: null,
+    pickedSinceBag: false,
     orderReview: null,
     secondOutfitOffered: false,
     express: false,
@@ -464,7 +467,7 @@ export function reduceCallState(
     case 'pick_look': {
       if (state.pickedLook === action.look) return { state, changed };
       return {
-        state: { ...state, pickedLook: action.look },
+        state: { ...state, pickedLook: action.look, pickedSinceBag: true },
         changed: ['pickedLook'],
       };
     }
@@ -581,6 +584,7 @@ export function reduceCallState(
       return {
         state: {
           ...state,
+          pickedSinceBag: false,
           bag: {
             stores: action.bag.stores,
             total: action.bag.total,

@@ -180,8 +180,8 @@ test('createBitPicker never repeats a bit, rotates themes, enforces cap of 3 per
   assert.ok(note.includes(allPicked[0]!.text));
 });
 
-test('createToolFiller skips fast build_outfits (< 4s), sends working note + up to 2 follow-up bits (cap 3), and stops on result', () => {
-  assert.equal(BUILD_OUTFITS_FILLER_DELAY_MS, 4_000);
+test('createToolFiller skips fast build_outfits (< 7s), sends working note + up to 2 follow-up bits (cap 3), and stops on result', () => {
+  assert.equal(BUILD_OUTFITS_FILLER_DELAY_MS, 7_000);
   const clock = createFakeClock();
   const workingNotes: FillerWorkingNoteParams[] = [];
   const replies: Array<{ instructions: string }> = [];
@@ -204,7 +204,7 @@ test('createToolFiller skips fast build_outfits (< 4s), sends working note + up 
     clearTimeoutFn: clock.clearTimeoutFn,
   });
 
-  // 1) Fast library build_outfits (< 4s, e.g. 3.9s): zero bits used, zero working notes, zero replies, zero logs.
+  // 1) Fast library build_outfits (< 7s, e.g. 6.9s): zero bits used, zero working notes, zero replies, zero logs.
   filler.onToolStart({
     name: 'build_outfits',
     callId: 'fast-1',
@@ -219,7 +219,7 @@ test('createToolFiller skips fast build_outfits (< 4s), sends working note + up 
   assert.equal(picker.usedIds().length, 0);
   assert.equal(clock.activeTimers(), 0);
 
-  // 2) Slow build_outfits: bit #1 at 4s via working note, bit #2 at 4s after Alice finishes, bit #3 at 4s after bit #2, then capped at 3.
+  // 2) Slow build_outfits: bit #1 at 7s via working note, bit #2 at 4s after Alice finishes, bit #3 at 4s after bit #2, then capped at 3.
   filler.onToolStart({
     name: 'build_outfits',
     callId: 'slow-1',
@@ -228,7 +228,7 @@ test('createToolFiller skips fast build_outfits (< 4s), sends working note + up 
   assert.equal(filler.isRunning, true);
 
   clock.advance(BUILD_OUTFITS_FILLER_DELAY_MS - 1);
-  assert.equal(workingNotes.length, 0, 'build_outfits must not fire filler before 4s');
+  assert.equal(workingNotes.length, 0, 'build_outfits must not fire filler before 7s');
 
   clock.advance(1);
   assert.equal(workingNotes.length, 1);
