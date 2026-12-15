@@ -13,8 +13,13 @@ export type TurnDecision = 'allow' | 'block';
 export interface SpontaneousTurnGuard {
   /** The app sent Gemini something that asks for a reply. */
   onPromptSent(): void;
-  /** The shopper is talking (partial or final transcript, or the room's speaking signal). */
-  onShopperActivity(): void;
+  /**
+   * Returns false when the transcript belongs to the sentence she is already answering.
+   * The shopper is talking (partial or final transcript, or the room's speaking signal). Pass the
+   * utterance id for transcripts: the final transcript of the sentence Alice is already answering
+   * arrives after her turn starts and must not count as new speech.
+   */
+  onShopperActivity(utteranceId?: string): boolean;
   /** Alice is starting a turn (her state left "listening"). */
   onTurnStart(): TurnDecision;
 }
@@ -23,19 +28,27 @@ export function createSpontaneousTurnGuard(): SpontaneousTurnGuard {
   let unansweredPrompt = false;
   let shopperSpokeSinceTurnStart = false;
   let firstTurn = true;
+  let latestUtterance: string | undefined;
+  let answeredUtterance: string | undefined;
 
   return {
     onPromptSent() {
       unansweredPrompt = true;
     },
-    onShopperActivity() {
+    onShopperActivity(utteranceId?: string) {
+      if (utteranceId) {
+        if (utteranceId === answeredUtterance) return false;
+        latestUtterance = utteranceId;
+      }
       shopperSpokeSinceTurnStart = true;
+      return true;
     },
     onTurnStart() {
       const prompted = firstTurn || unansweredPrompt || shopperSpokeSinceTurnStart;
       firstTurn = false;
       unansweredPrompt = false;
       shopperSpokeSinceTurnStart = false;
+      answeredUtterance = latestUtterance;
       return prompted ? 'allow' : 'block';
     },
   };

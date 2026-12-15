@@ -30,3 +30,15 @@ test('which outbound events ask Gemini for a reply', () => {
   assert.equal(isPromptingWireEvent({ type: 'tool_response', responses: [{ name: 'build_outfits', scheduling: 'WHEN_IDLE', will_continue: true }] }), true); // working note
   assert.equal(isPromptingWireEvent({ type: 'realtime_input', text: 'hi' }), true);
 });
+
+test('the final transcript of the sentence she is already answering does not let a replay through', () => {
+  const g = createSpontaneousTurnGuard();
+  g.onPromptSent(); // greeting
+  assert.equal(g.onTurnStart(), 'allow');
+  g.onShopperActivity('u1'); // partial transcript: "Hey Alice, I'm Mi..."
+  assert.equal(g.onTurnStart(), 'allow'); // she starts answering
+  g.onShopperActivity('u1'); // the final transcript of the same sentence, a second later
+  assert.equal(g.onTurnStart(), 'block', 'the replayed intro is cut');
+  g.onShopperActivity('u2'); // a new sentence
+  assert.equal(g.onTurnStart(), 'allow');
+});

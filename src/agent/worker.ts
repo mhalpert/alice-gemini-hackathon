@@ -575,9 +575,9 @@ export default defineAgent({
     // (ALICE_SPONTANEOUS_GUARD=0 disables). See spontaneous.ts.
     const turnGuard = process.env.ALICE_SPONTANEOUS_GUARD === '0' ? null : createSpontaneousTurnGuard();
     let shopperActivityCount = 0;
-    const noteShopperActivity = () => {
+    const noteShopperActivity = (utteranceId?: string) => {
+      if (turnGuard && !turnGuard.onShopperActivity(utteranceId)) return;
       shopperActivityCount += 1;
-      turnGuard?.onShopperActivity();
     };
     const onWireEvent = (summary: Record<string, unknown>) => {
       if (isPromptingWireEvent(summary)) turnGuard?.onPromptSent();
@@ -873,7 +873,7 @@ export default defineAgent({
       // Gemini decides turns server-side, so the room's own speaking signal can miss the shopper
       // entirely. Partial transcripts arrive while they talk: count those as activity so the
       // dead-air nudge does not fire in the middle of their sentence.
-      if (ev.transcript?.trim()) noteShopperActivity();
+      if (ev.transcript?.trim()) noteShopperActivity(ev.itemId ?? undefined);
       if (!ev.isFinal && ev.transcript?.trim()) {
         silenceCheckIn.onShopperActivity();
       }
@@ -905,7 +905,7 @@ export default defineAgent({
         calllog(roomName, 'alice_said', { text, interrupted: ev.item.interrupted });
       } else if (ev.item.type === 'message' && ev.item.role === 'user') {
         const text = ev.item.textContent ?? '';
-        if (text.trim()) noteShopperActivity();
+        if (text.trim()) noteShopperActivity(ev.item.id ?? undefined);
         if (text.trim().length > 0) {
           callState.recordShopperTurn(text, ev.item.id);
           silenceCheckIn.onShopperActivity();
