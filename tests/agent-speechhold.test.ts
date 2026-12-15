@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyRealtimeSessionPatches, getSpeechControl, SPEECH_HOLD_MAX_MS, type SpeechVerdict } from '../src/agent/patches.ts';
+import { applyRealtimeSessionPatches, getSpeechControl, STAGE_DIRECTION_RE, SPEECH_HOLD_MAX_MS, type SpeechVerdict } from '../src/agent/patches.ts';
 import { createReplayDetector, judgeForReplay } from '../src/agent/spontaneous.ts';
 import { createPreTalk } from '../src/agent/pretalk.ts';
 import { isShopperClosing } from '../src/agent/silence.ts';
@@ -9,11 +9,14 @@ import { buildNudgeInstruction, createToolResultNudger } from '../src/agent/nudg
 type Msg = Record<string, unknown>;
 function setup(judgeSpeech: (text: string, info: { complete: boolean; waitedMs: number }) => SpeechVerdict) {
   const seen: Msg[] = [];
+  let shopperTalked = 0;
   const spoken: string[] = [];
   const sent: Msg[] = [];
   let now = 0;
   const session = {
-    handleInputSpeechStarted() {},
+    handleInputSpeechStarted() {
+      shopperTalked += 1;
+    },
     startNewGeneration() {},
     getToolResultsForRealtime: (frs: unknown) => ({ functionResponses: frs as never }),
     sendClientEvent(ev: Msg) {
@@ -31,7 +34,7 @@ function setup(judgeSpeech: (text: string, info: { complete: boolean; waitedMs: 
   });
   const say = (text: string, extra: Msg = {}) => session.handleServerContent({ modelTurn: { text }, outputTranscription: { text }, ...extra });
   const heard = () => seen.filter((m) => m.outputTranscription).map((m) => (m.outputTranscription as { text: string }).text).join('');
-  return { session, say, heard, seen, spoken, sent, control: getSpeechControl(session)!, setNow: (ms: number) => (now = ms) };
+  return { session, say, heard, seen, spoken, sent, talked: () => shopperTalked, control: getSpeechControl(session)!, setNow: (ms: number) => (now = ms) };
 }
 
 test('speech is held until judged, then played in order with nothing lost', () => {
@@ -178,11 +181,12 @@ test('a fast result goes to Gemini at once, the guess from before it is never he
   t.setNow(10_000);
   t.session.startNewGeneration();
   t.say("Let's find you ");
+  t.setNow(10_400);
   t.session.handleToolCall();
-  t.setNow(10_100);
+  t.setNow(10_500);
   t.control.deliverResult({ callId: 'c4', name: 'search_products', output: 'r' });
   t.say('some slides');
-  t.setNow(10_800);
+  t.setNow(11_200);
   t.say('How about the Reese?');
   assert.equal(t.heard(), "Let's find you How about the Reese?");
 });
@@ -225,6 +229,52 @@ test('pre-talk: waits briefly for fast tools, lets slow ones have an "on it" lin
 });
 
 test('a wrap-up from the shopper is a goodbye, a new request is not', () => {
-  for (const t of ["That's it. Thanks, Alice.", "I'm good, thank you", 'Okay bye!']) assert.equal(isShopperClosing(t), true, t);
+  for (const t of ['Love it. That is all. Thanks, Alice.', "That's it. Thanks, Alice.", "I'm good, thank you", 'Okay bye!']) assert.equal(isShopperClosing(t), true, t);
   for (const t of ["That's it? Show me more", "That's all I need, can you add it?", 'I like the second one.']) assert.equal(isShopperClosing(t), false, t);
+});
+
+test('stage directions are recognised from their first words, normal lines are not', () => {
+  for (const t of ['(Quietly waiting for the short video beat to finish before asking for sizes.)', '*smiles* Okay', 'Waiting for the video to finish.'])
+    assert.match(t, STAGE_DIRECTION_RE, t);
+  for (const t of ["And here's a video of you.", 'Wait, look at this!', 'What are your sizes?', 'Holding up nicely, right?'])
+    assert.doesNotMatch(t, STAGE_DIRECTION_RE, t);
+});
+
+test('our own stop is not taken for the shopper talking, a real one right after still is', () => {
+  const t = setup(() => 'drop');
+  t.setNow(10_000);
+  t.session.startNewGeneration();
+  t.say('Old line');
+  t.control.askNow('New line.');
+  t.setNow(10_100);
+  t.session.handleInputSpeechStarted();
+  assert.equal(t.talked(), 0);
+  t.session.handleInputSpeechStarted();
+  assert.equal(t.talked(), 1);
+  t.control.askNow('Another.');
+  t.setNow(20_000);
+  t.session.handleInputSpeechStarted();
+  assert.equal(t.talked(), 2, 'too late to be ours');
+});
+
+test('words already playing when the tool call comes are left to finish', () => {
+  const t = setup(() => 'play');
+  t.setNow(10_000);
+  t.session.startNewGeneration();
+  t.say("Let's");
+  t.session.handleToolCall();
+  assert.equal(t.control.isSilentSinceToolCall(), false);
+});
+
+test('a result that lands mid-sentence is handed over by the app alone, with or without asking for a line', () => {
+  const t = setup(() => 'play');
+  t.setNow(10_000);
+  t.control.reserveResult('r1');
+  const copy = t.session.getToolResultsForRealtime([{ id: 'r1', name: 'build_outfits', response: { output: 'x' } }] as never);
+  assert.equal(copy, undefined, "the framework's copy is left out");
+  t.control.deliverResult({ callId: 'r1', name: 'build_outfits', output: 'Built 3 looks', heard: true });
+  assert.match(JSON.stringify(t.sent.at(-1)), /do not say again what you just said/);
+  const before = t.sent.length;
+  t.control.deliverResult({ callId: 'r2', name: 'add_to_bag', output: 'Added 4 pieces', heard: true, ask: false });
+  assert.equal(t.sent.length, before + 1, 'only the result itself');
 });

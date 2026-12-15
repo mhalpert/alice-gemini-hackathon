@@ -363,6 +363,12 @@ export interface ToolRuntimeOptions {
   answerGate?: boolean;
   /** A gate held this tool until the shopper answers (see followups.ts). */
   onHeld?: (name: string) => void;
+  /**
+   * Try-on images only for the look the shopper picks (each look costs two images, and most looks
+   * are never opened). Off: every look is rendered as soon as it lands. Express calls always
+   * render ahead, because they skip the walkthrough that covers the wait.
+   */
+  renderOnPick?: boolean;
   /** The budget gate: 'checking' while it looks for a budget, then 'ok' or 'missing'. */
   onBudgetGate?: (status: 'checking' | 'ok' | 'missing') => void;
   /**
@@ -379,6 +385,8 @@ export interface ToolRuntimeOptions {
 }
 
 export const DEFAULT_PICK_GATE_WAIT_MS = 1_200;
+/** Filler talk while the picked look is still rendering starts only after this long. */
+export const RENDER_ON_PICK_FILLER_DELAY_MS = 8_000;
 const PICK_GATE_POLL_MS = 100;
 /** Results starting with "Held:" are delivered silently (see patches.ts) so Alice is not cut off. */
 export const PICK_GATE_HELD_TEXT =
@@ -1959,7 +1967,7 @@ export function createAgentTools(options: ToolRuntimeOptions) {
       swappedPieceTitle?: string;
       swappedSlot?: string;
     },
-  ): TryOnJob {
+  ): TryOnJob | null {
     const lookNumber = outfit.number ?? 1;
     const version = nextLookMediaVersion(lookNumber);
     if (mediaOpts?.isSwap) {
@@ -1973,9 +1981,19 @@ export function createAgentTools(options: ToolRuntimeOptions) {
         });
       }
     }
-    const tryOnJob = startTryOnForLook(outfit, version);
     startCollageForLook(outfit, version);
-    return tryOnJob;
+    if (options.renderOnPick && !mediaOpts?.isSwap && !stateStore.get().express) return null;
+    return startTryOnForLook(outfit, version);
+  }
+
+  /** The look was picked: render it now unless that is done or under way. */
+  function ensureTryOnForLook(outfit: Outfit): TryOnJob {
+    const lookNumber = outfit.number ?? 1;
+    const existing = tryOnJobs.get(lookNumber);
+    if (existing && isCurrentMediaVersion(lookNumber, existing.version)) return existing;
+    // Same version as the flat-lay on screen, so that stays valid.
+    const version = mediaVersionByLook.get(lookNumber) ?? nextLookMediaVersion(lookNumber);
+    return startTryOnForLook(outfit, version);
   }
 
   function startHighlightWalk(outfit: Outfit): void {
@@ -2524,6 +2542,7 @@ export function createAgentTools(options: ToolRuntimeOptions) {
         if (pickedVer !== undefined) {
           pickedLookVersions.add(lookVersionKey(lookNumber, pickedVer));
         }
+        if (options.renderOnPick) ensureTryOnForLook(outfit);
         maybeStartExtrasForLook(lookNumber);
         wrapper.invalidate('pick_outfit');
         const reply = await page.send('highlight', { outfit: lookNumber, piece: null });
@@ -2600,8 +2619,7 @@ export function createAgentTools(options: ToolRuntimeOptions) {
         let tryOnInfo = stateStore.get().tryOn[lookNum];
 
         if (!tryOnInfo && !job) {
-          const version = nextLookMediaVersion(lookNum);
-          job = startTryOnForLook(outfit, version);
+          job = ensureTryOnForLook(outfit);
           tryOnInfo = stateStore.get().tryOn[lookNum];
         }
 
@@ -2612,7 +2630,12 @@ export function createAgentTools(options: ToolRuntimeOptions) {
           : '';
 
         if (tryOnInfo?.status === 'rendering' && job) {
-          const finishSlowWork = beginSlowWork('show_on_me', toolCallId);
+          // Rendered on pick, the image is at most a few seconds away: no long story over it.
+          const finishSlowWork = beginSlowWork(
+            'show_on_me',
+            toolCallId,
+            options.renderOnPick ? { initialDelayMs: RENDER_ON_PICK_FILLER_DELAY_MS } : undefined,
+          );
           try {
             const outcome = await waitForJobWithTimeout(job, tryOnTimeoutMs);
             if (outcome === 'timeout') {

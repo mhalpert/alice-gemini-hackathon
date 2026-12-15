@@ -8,6 +8,8 @@ export type ExtraAssetStatus = 'pending' | 'ready' | 'failed' | 'absent';
 export const DEFAULT_STUDIO_HOLD_MS = 5_000;
 export const DEFAULT_SCENE_HOLD_MS = 6_000;
 export const DEFAULT_EXTRA_WAIT_TIMEOUT_MS = 20_000;
+/** The video renders from the first image, so it is the last to arrive. */
+export const DEFAULT_VIDEO_WAIT_TIMEOUT_MS = 40_000;
 export const DEFAULT_SIZES_FALLBACK_MS = 3_000;
 
 export type RevealSequencerLogFn = (
@@ -75,7 +77,7 @@ export interface RevealSequencer {
   onAgentStateChanged(nextState: AgentStateValue): void;
   onUserStateChanged(nextState: string): void;
   onShopperSpoke(): void;
-  onAssistantMessage(): void;
+  onAssistantMessage(text?: string): void;
   onToolStart(callId: string, toolName?: string): void;
   onToolEnd(callId: string): void;
   cancel(outfit?: number): void;
@@ -102,6 +104,8 @@ interface ActiveSequence {
   shopperSpoke: boolean;
   getSizesInstruction: () => string;
 }
+
+const SIZES_QUESTION_RE = /\bsizes?\b[^.!?]*\?|\b(?:give|drop|send|tell|hit)\b[^.!?]*\bsizes?\b/i;
 
 const TRAILING_STOPWORDS = new Set([
   'in',
@@ -248,7 +252,9 @@ export function buildSwapStudioRevealInstruction(pieceTitle?: string, slot?: str
  *   before bringing up the scene still.
  * - Holds scene at least 6 s and waits for Alice to finish her scene line
  *   before bringing up the video.
- * - Waits up to 20 s after the previous beat for a pending render, then skips
+ * - While the video is still rendering, asks for sizes once the scene line is done and its hold is
+ *   over, and shows the video when it lands.
+ * - Waits up to 20 s (video: 40 s) after the previous beat for a pending render, then skips
  *   it silently; failed or missing renders are never mentioned.
  * - If the shopper speaks during the sequence, keeps sending page reveals on
  *   schedule but skips all remaining spoken lines.
@@ -262,6 +268,10 @@ export function createRevealSequencer(options: RevealSequencerOptions): RevealSe
   const extraWaitTimeoutMs = Math.max(
     0,
     options.extraWaitTimeoutMs ?? DEFAULT_EXTRA_WAIT_TIMEOUT_MS,
+  );
+  const videoWaitTimeoutMs = Math.max(
+    0,
+    options.extraWaitTimeoutMs ?? DEFAULT_VIDEO_WAIT_TIMEOUT_MS,
   );
   const sizesFallbackMs = Math.max(0, options.sizesFallbackMs ?? DEFAULT_SIZES_FALLBACK_MS);
   const setTimeoutFn = options.setTimeoutFn ?? ((fn, ms) => setTimeout(fn, ms));
@@ -348,6 +358,19 @@ export function createRevealSequencer(options: RevealSequencerOptions): RevealSe
     return null;
   }
 
+  function askForSizes(seq: ActiveSequence): void {
+    try {
+      const instructions = seq.getSizesInstruction();
+      if (instructions && instructions.trim().length > 0) options.generateReply({ instructions });
+    } catch (err) {
+      logFn(options.room, 'session_error', {
+        source: 'reveal_sizes',
+        outfit: seq.outfit,
+        error: err instanceof Error ? err : new Error(String(err)),
+      });
+    }
+  }
+
   function evaluate(): void {
     cancelTimer();
     if (disposed || !active) return;
@@ -369,7 +392,8 @@ export function createRevealSequencer(options: RevealSequencerOptions): RevealSe
         const status = target === 'scene' ? seq.scene : seq.video;
 
         if (status === 'pending') {
-          if (elapsed >= extraWaitTimeoutMs) {
+          const waitLimitMs = target === 'video' ? videoWaitTimeoutMs : extraWaitTimeoutMs;
+          if (elapsed >= waitLimitMs) {
             if (target === 'scene') {
               seq.scene = 'failed';
             } else {
@@ -377,7 +401,17 @@ export function createRevealSequencer(options: RevealSequencerOptions): RevealSe
             }
             continue;
           }
-          armTimer(extraWaitTimeoutMs - elapsed);
+          if (target === 'video' && !seq.sizesSent && !seq.shopperSpoke && seq.beatSpeechDone) {
+            if (elapsed < minHoldMs) {
+              armTimer(minHoldMs - elapsed);
+              return;
+            }
+            if (isSpeechBlocked()) return;
+            seq.sizesSent = true;
+            logFn(options.room, 'sizes_before_video', { outfit: seq.outfit, waited_ms: Math.round(elapsed) });
+            askForSizes(seq);
+          }
+          armTimer(waitLimitMs - elapsed);
           return;
         }
 
@@ -474,18 +508,7 @@ export function createRevealSequencer(options: RevealSequencerOptions): RevealSe
       if (seq.beatSpeechDone) {
         seq.sizesSent = true;
         active = null;
-        try {
-          const instructions = seq.getSizesInstruction();
-          if (instructions && instructions.trim().length > 0) {
-            options.generateReply({ instructions });
-          }
-        } catch (err) {
-          logFn(options.room, 'session_error', {
-            source: 'reveal_sizes',
-            outfit: seq.outfit,
-            error: err instanceof Error ? err : new Error(String(err)),
-          });
-        }
+        askForSizes(seq);
         return;
       }
 
@@ -664,8 +687,10 @@ export function createRevealSequencer(options: RevealSequencerOptions): RevealSe
       evaluate();
     },
 
-    onAssistantMessage(): void {
+    onAssistantMessage(text?: string): void {
       if (disposed || !active) return;
+      // She already asked in the same breath as the scene or video line: do not ask again.
+      if (text && SIZES_QUESTION_RE.test(text)) active.sizesSent = true;
       if (active.beatSpeechStarted && agentState !== 'speaking') {
         active.beatSpeechDone = true;
         evaluate();

@@ -47,6 +47,7 @@ import { createToolFiller } from './filler.ts';
 import {
   applyRealtimeSessionPatches,
   getSpeechControl,
+  STAGE_DIRECTION_RE,
   type SpeechInfo,
   createRepeatDetector,
   sendInterimToolNote,
@@ -66,6 +67,8 @@ import {
 } from './spontaneous.ts';
 import { startLibraryRefreshSchedule } from '../library/schedule.ts';
 
+/** Every line waits this long before it is heard. */
+const FIRST_WORD_HOLD_MS = 120;
 /** After the shopper's mic goes quiet, their words take about this long to arrive. */
 const MIC_LIVE_TAIL_MS = 1_500;
 
@@ -612,6 +615,20 @@ export default defineAgent({
       return sessionRef?.generateReply(opts);
     };
     const preTalk = createPreTalk();
+    let aliceSpeaking = false;
+    let waitingResults: Array<{ callId: string; name: string; output: string }> = [];
+    const deliverWaitingResults = () => {
+      const control = getSpeechControl(activeRealtimeSession);
+      const results = waitingResults;
+      waitingResults = [];
+      results.forEach((result, i) => {
+        // One request for a line, about the last result, and none for a bag she has already read out.
+        const ask = i === results.length - 1 && !(result.name === 'add_to_bag' && bagAlreadyTold);
+        calllog(roomName, 'result_delivered_after_line', { tool: result.name, ask });
+        if (ask) silenceCheckInRef?.onExternalReply();
+        control?.deliverResult({ ...result, heard: true, ask });
+      });
+    };
     let bagFilled = false;
     let bagAlreadyTold = false;
     const isHoldingWords = () => getSpeechControl(activeRealtimeSession)?.isHolding() ?? false;
@@ -634,6 +651,7 @@ export default defineAgent({
       generateReply: (opts) => (getSpeechControl(activeRealtimeSession)?.isHolding() ? replyNow(opts) : followUpReply(opts)),
     });
     const toolsRunning = new Set<string>();
+    const tryOnRunning = new Set<string>();
     const rebagFollowUp = createRebagFollowUp({
       room: roomName,
       generateReply: followUpReply,
@@ -703,6 +721,10 @@ export default defineAgent({
         if (gate === 'drop') calllog(roomName, 'budget_gate_muted', { text: text.slice(0, 200) });
         return gate;
       }
+      if (STAGE_DIRECTION_RE.test(text)) {
+        calllog(roomName, 'stage_direction_dropped', { text: text.slice(0, 200) });
+        return 'drop';
+      }
       if (!turnGuard || checkInTurnPending) return 'play';
       const early = preTalk.judge(text, info);
       if (early === 'wait') return 'wait';
@@ -714,6 +736,9 @@ export default defineAgent({
         return 'drop';
       }
       const prompted = turnGuard.isPrompted();
+      // A tool call often follows her first word within milliseconds: a beat of patience lets the
+      // call win, so that word is not heard and then cut ("Let's").
+      if (!info.complete && info.waitedMs < FIRST_WORD_HOLD_MS) return 'wait';
       const answer = judgeForReplay(text, info, { prompted, detector: replayDetector });
       if (answer === 'drop') {
         calllog(roomName, 'replay_dropped', { text: text.slice(0, 200), prompted, held_ms: info.waitedMs });
@@ -860,6 +885,11 @@ export default defineAgent({
         return sessionRef?.generateReply(opts);
       },
       isExpress: () => isExpressModeState(callState.get()),
+      // Also true once it is on screen: the image can land just before the last piece is done.
+      isTryOnRequested: () => {
+        const { pickedLook, revealsDone } = callState.get();
+        return tryOnRunning.size > 0 || (pickedLook !== null && revealsDone.includes(pickedLook));
+      },
       log: calllog,
     });
 
@@ -928,6 +958,8 @@ export default defineAgent({
       // Trial: no building, bagging, try-on or swaps while Alice's own question is unanswered.
       answerGate: process.env.ALICE_ANSWER_GATE !== '0',
       onHeld: (name) => heldFollowUp.onHeld(name),
+      // ALICE_RENDER_ON_PICK=0: render all three looks as soon as they land.
+      renderOnPick: process.env.ALICE_RENDER_ON_PICK !== '0',
       onBudgetGate: (status) => {
         utteranceAtBudgetGate = latestUtterance;
         budgetAsk.onGate(status);
@@ -949,6 +981,7 @@ export default defineAgent({
         rebagFollowUp.onToolStart(ev.name);
         stallRecovery.onResponse();
         toolsRunning.add(ev.callId);
+        if (ev.name === 'show_on_me') tryOnRunning.add(ev.callId);
         preTalk.onToolStart(ev.name, ev.callId);
         silenceCheckIn.onToolStart(ev.callId);
         bagGuard?.onToolStart(ev.name);
@@ -960,6 +993,7 @@ export default defineAgent({
           rackActive = false;
         }
         toolsRunning.delete(ev.callId);
+        tryOnRunning.delete(ev.callId);
         preTalk.onToolEnd(ev.callId);
         silenceCheckIn.onToolEnd(ev.callId);
         revealSequencer.onToolEnd(ev.callId);
@@ -982,9 +1016,17 @@ export default defineAgent({
           bagAlreadyTold = false;
         }
         const control = getSpeechControl(activeRealtimeSession);
-        if (preTalk.onToolResult(ev.name, ev.callId, ev.text) && control?.isSilentSinceToolCall()) {
-          calllog(roomName, 'result_delivered_early', { tool: ev.name });
-          control.deliverResult({ callId: ev.callId, name: ev.name, output: ev.text });
+        if (preTalk.onToolResult(ev.name, ev.callId, ev.text) && control) {
+          if (control.isSilentSinceToolCall()) {
+            calllog(roomName, 'result_delivered_early', { tool: ev.name });
+            control.deliverResult({ callId: ev.callId, name: ev.name, output: ev.text });
+          } else {
+            // She is mid-sentence: let her finish, then hand it over with a clear request. Left to
+            // itself Gemini went on about "searching the racks" for two more lines.
+            control.reserveResult(ev.callId);
+            waitingResults.push({ callId: ev.callId, name: ev.name, output: ev.text });
+            if (!aliceSpeaking) deliverWaitingResults();
+          }
         }
         rebagFollowUp.onToolResult(ev.name, ev.text);
       },
@@ -1046,6 +1088,8 @@ export default defineAgent({
         }
       }
       const speakingNow = ev.newState === 'speaking' || ev.newState === 'thinking';
+      aliceSpeaking = ev.newState === 'speaking';
+      if (!speakingNow && waitingResults.length > 0) deliverWaitingResults();
       heldFollowUp.onAgentSpeaking(speakingNow);
       rackFollowUp.onAgentSpeaking(speakingNow);
       rebagFollowUp.onAgentSpeaking(speakingNow);
@@ -1113,7 +1157,7 @@ export default defineAgent({
         toolFiller.onAssistantMessage?.(text);
         if (!ev.item.interrupted && /\?["'”’)]*\s*$/.test(text) && !shopperSpokeDuringTurn) callState.recordAliceQuestion();
         if (!ev.item.interrupted) bagGuard?.onAssistantMessage(text);
-        revealSequencer.onAssistantMessage();
+        revealSequencer.onAssistantMessage(ev.item.interrupted ? undefined : text);
         silenceCheckIn.onAssistantMessage(text, { interrupted: ev.item.interrupted });
         repeatDetector.onAssistantMessage(text);
         calllog(roomName, 'alice_said', { text, interrupted: ev.item.interrupted });

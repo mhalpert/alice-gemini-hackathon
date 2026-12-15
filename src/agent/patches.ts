@@ -79,7 +79,17 @@ export interface SpeechControl {
   /** Stops whatever is being generated and asks for this instead. */
   askNow(instructions: string): void;
   /** Hands over a finished tool result at once; the framework's own copy is then left out. */
-  deliverResult(params: { callId: string; name: string; output: string }): void;
+  deliverResult(params: {
+    callId: string;
+    name: string;
+    output: string;
+    /** She was heard saying something since the shopper spoke (default: nothing was). */
+    heard?: boolean;
+    /** False: pass it on without asking for a line about it. */
+    ask?: boolean;
+  }): void;
+  /** The app will hand this result over itself, later: leave out the framework's copy. */
+  reserveResult(callId: string): void;
 }
 
 /** The same result text again this soon comes from a call Gemini made twice. */
@@ -96,11 +106,13 @@ export function getSpeechControl(rtSession: unknown): SpeechControl | null {
 const ALREADY_COMING_MS = 350;
 /** Gemini streams a line without pauses, so speech after a gap this long is a new line. */
 const NEW_LINE_GAP_MS = 350;
+/** Gemini's report that it stopped a line for us arrives within this time. */
+const OWN_INTERRUPT_MS = 1_500;
 /** Longest wait for Gemini to confirm it stopped a line. */
 const STOPPING_MAX_MS = 3_000;
 
 /** How often held speech is judged again when no new words arrive. */
-export const SPEECH_HOLD_TICK_MS = 200;
+export const SPEECH_HOLD_TICK_MS = 60;
 /** Held speech is always let through after this long. */
 export const SPEECH_HOLD_MAX_MS = 4_000;
 
@@ -174,6 +186,9 @@ export function summarizeWireEvent(event: unknown): Record<string, unknown> | nu
   }
   return { type: ev.type ?? 'unknown' };
 }
+
+/** A stage direction read out loud: "(Quietly waiting for the video to finish.)" */
+export const STAGE_DIRECTION_RE = /^\s*[([*]|^\W*(?:quietly |silently |patiently )?(?:waiting|pausing|holding) (?:for|until|on)\b/i;
 
 /**
  * Speech that is clearly not Alice talking to a shopper: tool names, code, schema or error talk,
@@ -253,6 +268,20 @@ export function applyRealtimeSessionPatches(
   /** Results already handed to Gemini, and when: it often makes the same call several times. */
   const sentOutputs = new Map<string, number>();
   const debugIn = process.env.ALICE_DEBUG_WIRE === '1';
+
+  // When the app stops a line itself (askNow), Gemini reports it like the shopper talking over her.
+  // Taken at face value that silenced the rest of the reveal, so our own one is ignored.
+  let ownInterruptUntil = Number.NEGATIVE_INFINITY;
+  if (typeof target.handleInputSpeechStarted === 'function') {
+    const origSpeechStarted = target.handleInputSpeechStarted;
+    target.handleInputSpeechStarted = function (this: PatchableRealtimeSession, ...args: unknown[]) {
+      if (resultNow() < ownInterruptUntil) {
+        ownInterruptUntil = Number.NEGATIVE_INFINITY;
+        return undefined;
+      }
+      return (origSpeechStarted as (...a: unknown[]) => unknown).apply(this, args);
+    } as typeof target.handleInputSpeechStarted;
+  }
 
   // Patch (a): suppress synthetic handleInputSpeechStarted while startNewGeneration runs.
   if (
@@ -389,7 +418,8 @@ export function applyRealtimeSessionPatches(
       const origToolCall = anyTarget.handleToolCall;
       anyTarget.handleToolCall = function (this: unknown, toolCall: unknown) {
         toolCalledSinceSpeech = true;
-        heardSinceToolCall = false;
+        // Words of this same breath may already be playing: let her finish them.
+        heardSinceToolCall = verdict === 'play' && turnOpen && nowFn() - lastSpeechAt < NEW_LINE_GAP_MS;
         return origToolCall.call(this, toolCall);
       };
     }
@@ -510,12 +540,16 @@ export function applyRealtimeSessionPatches(
     isSilentSinceToolCall: () => !heardSinceToolCall,
     askNow(instructions) {
       stopCurrentLine();
+      ownInterruptUntil = nowFn() + OWN_INTERRUPT_MS;
       target.sendClientEvent?.({
         type: 'content',
         value: { turns: [{ role: 'user', parts: [{ text: `<instructions>\n${instructions}\n</instructions>` }] }], turnComplete: true },
       });
     },
-    deliverResult({ callId, name, output }) {
+    reserveResult(callId) {
+      deliveredEarly.add(callId);
+    },
+    deliverResult({ callId, name, output, heard = false, ask = true }) {
       deliveredEarly.add(callId);
       sentOutputs.set(output.trim(), nowFn());
       // What follows answers the result: it is a new line, not talk from before it.
@@ -530,8 +564,12 @@ export function applyRealtimeSessionPatches(
           ],
         },
       });
+      if (!ask) return;
+      const before = heard
+        ? 'Start a new sentence and do not say again what you just said.'
+        : "Nothing you said since the shopper's last words was heard, so start a new sentence.";
       this.askNow(
-        `The ${name} result just arrived. Nothing you said since the shopper's last words was heard, so start a new sentence. Do what the result says and tell the shopper the outcome now. If it needs another tool call, make it.`,
+        `The ${name} result just arrived. ${before} Do what the result says and tell the shopper the outcome now. If it needs another tool call, make it.`,
       );
       deliveredAt = nowFn();
     },

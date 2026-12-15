@@ -9,11 +9,12 @@ export const PRETALK_HOLD_MS: Record<string, number> = {
   search_products: 1_500,
   add_to_bag: 500,
   swap_piece: 500,
+  show_on_me: 500,
 };
 
 /** "I'm pulling looks together" after the looks are already on screen. */
 const STALE_WORK_RE =
-  /\b(?:pulling|scanning|searching|hunting|digging|filtering|putting|building|lining)\b[^.!?]*\b(?:looks?|pieces?|options?|outfits?|racks?|layers?|something|together)\b/i;
+  /\b(?:pulling|scouring|scoured|searched|scanning|searching|hunting|digging|filtering|putting|building|lining)\b[^.!?]*\b(?:looks?|pieces?|options?|outfits?|racks?|layers?|something|together)\b/i;
 const PRESENTING_RE = /\blooks? (?:one|two|three|1|2|3)\b|\bwhich (?:one|look)\b|\bfavou?rite\b/i;
 const STALE_MIN_CHARS = 28;
 const STALE_WINDOW_MS = 25_000;

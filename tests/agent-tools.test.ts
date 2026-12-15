@@ -4350,3 +4350,52 @@ test('swap gate: a search result goes on the look only after the shopper answers
   const done = await tools.swap_piece.execute({ outfit: 1, slot: 'shoes', pick: 1 }, fakeToolOpts('w2'));
   assert.doesNotMatch(done, /^(?:Held|Not run yet):/);
 });
+
+test('render on pick: no try-on until a look is picked, then only that one, once; express renders ahead', async () => {
+  const rendered: number[] = [];
+  const collages: number[] = [];
+  const make = (room: string) => {
+    const { page } = createFakePage();
+    const state = createCallStateStore({ roomName: room, log: () => {} });
+    const tools = createAgentTools({
+      room, log: () => {}, page, state, renderOnPick: true,
+      deps: makeFakeDeps({
+        async tryOn(_jpeg, outfit) {
+          rendered.push(outfit.number!);
+          return { url: `https://media.local/t-${outfit.number}.jpg`, path: '/tmp/t.jpg', ms: 5, id: 't' };
+        },
+        async outfitCollage(outfit) {
+          collages.push(outfit.number!);
+          return `https://media.local/c-${outfit.number}.jpg`;
+        },
+      }),
+    });
+    return { tools, state };
+  };
+
+  const { tools, state } = make('r-on-pick');
+  await tools.set_department.execute({ department: 'men' }, fakeToolOpts('d1'));
+  await tools.build_outfits.execute({ occasion: 'dinner', budget_usd: 200 }, fakeToolOpts('b1'));
+  await flushMicrotasks();
+  assert.deepEqual(rendered, []);
+  assert.ok(collages.length >= 2, 'the flat-lays still come right away');
+
+  await tools.pick_outfit.execute({ outfit: 2 }, fakeToolOpts('p1'));
+  await flushMicrotasks();
+  assert.deepEqual(rendered, [2]);
+  assert.equal(state.get().tryOn[2]?.status, 'ready');
+  assert.match(await tools.show_on_me.execute({ outfit: 2 }, fakeToolOpts('s1')), /revealed on screen/);
+  await tools.pick_outfit.execute({ outfit: 1 }, fakeToolOpts('p2'));
+  await flushMicrotasks();
+  await tools.pick_outfit.execute({ outfit: 2 }, fakeToolOpts('p3'));
+  await flushMicrotasks();
+  assert.deepEqual(rendered, [2, 1], 'going back to a look does not render it again');
+
+  rendered.length = 0;
+  const express = make('r-on-pick-express');
+  express.state.dispatch({ type: 'set_express', express: true });
+  await express.tools.set_department.execute({ department: 'men' }, fakeToolOpts('d2'));
+  await express.tools.build_outfits.execute({ occasion: 'dinner', budget_usd: 200 }, fakeToolOpts('b2'));
+  await flushMicrotasks();
+  assert.ok(rendered.length >= 2);
+});

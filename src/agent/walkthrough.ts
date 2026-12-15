@@ -44,6 +44,8 @@ export interface WalkthroughControllerOptions {
   initialAgentState?: AgentStateValue;
   initialUserState?: string;
   isExpress?: () => boolean;
+  /** The shopper already asked to see it on them: do not ask whether they want to. */
+  isTryOnRequested?: () => boolean;
   log?: WalkthroughLogFn;
   now?: () => number;
   setTimeoutFn?: (fn: () => void, ms: number) => TimerHandle;
@@ -637,7 +639,7 @@ export function createWalkthroughController(
       pieces_shown: run.piecesShown,
     });
 
-    if (disposed || userState === 'speaking') return;
+    if (disposed || userState === 'speaking' || options.isTryOnRequested?.()) return;
     try {
       options.generateReply({ instructions: buildWalkthroughQuestionInstruction() });
       // If she has not started speaking within a few seconds and the shopper is quiet, ask once more.

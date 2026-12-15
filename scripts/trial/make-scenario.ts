@@ -60,6 +60,18 @@ SCENARIOS.slowtalker = [
   { gap: 45, text: 'I like the first one.' },
   { gap: 20, text: 'Okay, thanks.' },
 ];
+// The whole reveal, for render-on-pick (run with ALICE_SIM_REAL_TIMES=1): look, yes to the try-on,
+// sizes; then a second occasion where the shopper skips the walkthrough.
+SCENARIOS.reveal = [
+  { gap: 9, text: "Hey Alice, I'm Mike." },
+  { gap: 25, text: 'A beach dinner, and my budget is five hundred dollars.' },
+  { gap: 28, text: "Let's look at number three." },
+  { gap: 26, text: 'Yeah, please.' },
+  { gap: 34, text: 'I wear a size large top, size thirty six pants, and size twelve shoes.' },
+  { gap: 30, text: 'Great. Can you also show me some outfits for dinner in the city?' },
+  { gap: 34, text: "Let's look at the first one. Just show it on me." },
+  { gap: 60, text: 'Love it. That is all, thanks Alice.' },
+];
 const name = process.argv[2] ?? 'hesitant';
 const LINES = SCENARIOS[name]!;
 const ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_API_KEY, httpOptions: { apiVersion: 'v1beta' } });

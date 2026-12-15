@@ -22,6 +22,11 @@ export { callSimMedia, isMediaSimulated, setCallSimMedia, type SimMediaKind } fr
 
 /** Short pause so the page and Alice see the same "rendering → ready" sequence as real calls. */
 const SIM_DELAY_MS = 1_500;
+// ALICE_SIM_REAL_TIMES=1: simulated media takes as long as the real thing usually does.
+const REAL_TIMES = process.env.ALICE_SIM_REAL_TIMES === '1';
+const STUDIO_MS = REAL_TIMES ? 18_700 : SIM_DELAY_MS;
+const SCENE_MS = REAL_TIMES ? 14_500 : SIM_DELAY_MS;
+const VIDEO_MS = REAL_TIMES ? 28_800 : SIM_DELAY_MS * 2;
 const SIM_PIECE_FETCH_MS = 3_000;
 const W = 768;
 const H = 1024;
@@ -90,7 +95,7 @@ export async function simulateTryOn(
     .jpeg({ quality: 85 })
     .toBuffer();
 
-  await sleep(SIM_DELAY_MS);
+  await sleep(STUDIO_MS);
   const id = newTryonId();
   const name = tryonFileName(id);
   const filePath = path.join(tryonDir(), name);
@@ -128,7 +133,7 @@ export async function simulateScene(studio: { path: string }, setting: string): 
       .composite([{ input: banner(label, W), top: H - 56, left: 0 }])
       .jpeg({ quality: 85 })
       .toBuffer();
-    await sleep(SIM_DELAY_MS);
+    await sleep(SCENE_MS);
     const id = newTryonId();
     const name = sceneFileName(id);
     const filePath = path.join(tryonDir(), name);
@@ -155,7 +160,7 @@ export async function simulateVideo(): Promise<TryOnExtraRender | null> {
     );
     withTimes.sort((a, b) => b.t - a.t);
     const data = await fs.promises.readFile(path.join(dir, withTimes[0].f));
-    await sleep(SIM_DELAY_MS * 2);
+    await sleep(VIDEO_MS);
     const id = newTryonId();
     const name = videoFileName(id);
     const filePath = path.join(dir, name);

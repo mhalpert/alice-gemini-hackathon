@@ -89,10 +89,10 @@ export const EXPRESS_SECOND_CHECKIN_INSTRUCTIONS: readonly string[] = [
 ];
 
 const GOODBYE_RE =
-  /\b(?:goodbye|good bye|bye(?:-bye)?|see ya|see you(?: soon| later| next time)?|talk (?:to you )?soon|take care|catch you later|have a (?:great|good|lovely|wonderful|amazing) (?:night|evening|day|weekend|one)|enjoy (?:your|the) (?:night|evening|party|event|wedding|trip))\b/i;
+  /\b(?:goodbye|good bye|bye(?:-bye)?|until next time|see ya|see you(?: soon| later| next time)?|talk (?:to you )?soon|take care|catch you later|have a (?:great|good|lovely|wonderful|amazing) (?:night|evening|day|weekend|one)|enjoy (?:your|the) (?:night|evening|party|event|wedding|trip))\b/i;
 
 const SHOPPER_CLOSING_RE =
-  /\b(?:that'?s (?:it|all|everything)|i'?m (?:all set|good|done)|we'?re (?:done|all set)|good ?bye|bye)\b/i;
+  /\b(?:that(?:'?s| is) (?:it|all|everything)|i'?m (?:all set|good|done)|we'?re (?:done|all set)|good ?bye|bye)\b/i;
 
 /** "That's it, thanks Alice." A question or a new request in the same breath is not a goodbye. */
 export function isShopperClosing(text: string): boolean {

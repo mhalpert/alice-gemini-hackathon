@@ -14,6 +14,7 @@ import {
   DEFAULT_SCENE_HOLD_MS,
   DEFAULT_SIZES_FALLBACK_MS,
   DEFAULT_STUDIO_HOLD_MS,
+  DEFAULT_VIDEO_WAIT_TIMEOUT_MS,
   SCENE_REVEAL_VARIANT_COUNT,
   STUDIO_REVEAL_VARIANT_COUNT,
   VIDEO_REVEAL_VARIANT_COUNT,
@@ -654,7 +655,76 @@ test('failed scene goes studio -> video cleanly without mentioning scene, and ti
   assert.equal(reveals.length, 0, 'no scene or video reveals on timeout');
   assert.equal(replies.length, 1, 'sizes/bag instruction fires once on timeout');
   assert.match(replies[0]!.instructions, /offer to add it to their bag/i);
+  assert.equal(seq.isActive, true, 'the video may still land');
+  await clock.advance(DEFAULT_VIDEO_WAIT_TIMEOUT_MS - DEFAULT_EXTRA_WAIT_TIMEOUT_MS);
+  assert.equal(replies.length, 1, 'nothing more when it never does');
   assert.equal(seq.isActive, false);
+});
+
+test('a late video: sizes are asked meanwhile, the video shows when it lands, and sizes are never asked twice', async () => {
+  const make = () => {
+    const clock = createFakeClock(10_000);
+    const replies: string[] = [];
+    const reveals: string[] = [];
+    const seq = createRevealSequencer({
+      room: 'r-late-video',
+      sendReveal: (p) => reveals.push(p.kind),
+      generateReply: (opts) => replies.push(opts.instructions),
+      initialAgentState: 'listening',
+      initialUserState: 'listening',
+      log: () => {},
+      now: clock.now,
+      setTimeoutFn: clock.setTimeoutFn,
+      clearTimeoutFn: clock.clearTimeoutFn,
+    });
+    const say = async (text: string, ms = 3_000) => {
+      seq.onAgentStateChanged('speaking');
+      await clock.advance(ms);
+      seq.onAssistantMessage(text);
+      seq.onAgentStateChanged('listening');
+    };
+    const start = async (video: 'pending' | 'ready') => {
+      seq.startStudio({ outfit: 1, setting: 'beach dinner', scene: 'ready', video, getSizesInstruction: () => 'ASK SIZES' });
+      await say('Here is the outfit on you.', 5_000);
+      await say("And here's you at the beach dinner.");
+    };
+    return { clock, replies, reveals, seq, say, start };
+  };
+
+  const late = make();
+  await late.start('pending');
+  assert.deepEqual(late.reveals, ['scene']);
+  await late.clock.advance(DEFAULT_SCENE_HOLD_MS);
+  assert.equal(late.replies.filter((r) => r === 'ASK SIZES').length, 1);
+  await late.say('What are your top and shoe sizes?');
+  await late.clock.advance(10_000);
+  late.seq.onExtraReady(1, 'video');
+  assert.deepEqual(late.reveals, ['scene', 'video']);
+  await late.say("And here's a video of you in the look.");
+  await late.clock.advance(20_000);
+  assert.equal(late.replies.filter((r) => r === 'ASK SIZES').length, 1);
+  assert.equal(late.seq.isActive, false);
+
+  // The shopper is already answering: the video shows without a word over them.
+  const answering = make();
+  await answering.start('pending');
+  await answering.clock.advance(DEFAULT_SCENE_HOLD_MS);
+  await answering.say('What are your sizes?');
+  answering.seq.onShopperSpoke();
+  const before = answering.replies.length;
+  await answering.clock.advance(5_000);
+  answering.seq.onExtraReady(1, 'video');
+  assert.deepEqual(answering.reveals, ['scene', 'video']);
+  assert.equal(answering.replies.length, before);
+
+  // She asked for sizes herself in the video line: the app does not ask again.
+  const herself = make();
+  await herself.start('ready');
+  await herself.clock.advance(DEFAULT_SCENE_HOLD_MS - 3_000); // her scene line took 3 s of the hold
+  assert.deepEqual(herself.reveals, ['scene', 'video']);
+  await herself.say("And here's a video of you in the look. What are your top, bottom, and shoe sizes?");
+  await herself.clock.advance(20_000);
+  assert.equal(herself.replies.filter((r) => r === 'ASK SIZES').length, 0);
 });
 
 test('both extras absent asks sizes once after studio line (and never duplicates if already prompted)', async () => {

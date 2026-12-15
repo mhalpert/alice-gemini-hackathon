@@ -85,7 +85,7 @@ export interface CallState {
   revealsDone: number[];
   sizes: Record<string, string>;
   bag: BagState | null;
-  /** A look was picked after the bag was last filled, so the bag is not about that look. */
+  /** A look was picked, or new looks landed, after the bag was last filled: it is about another look. */
   pickedSinceBag: boolean;
   orderReview: OrderReviewState | null;
   secondOutfitOffered: boolean;
@@ -407,6 +407,8 @@ export function reduceCallState(
           critiques: nextCritiques,
           revealsDone: nextReveals,
           orderReview: nextOrderReview,
+          // New looks on screen: the bag is about the old ones.
+          pickedSinceBag: action.replace ? true : state.pickedSinceBag,
         },
         changed,
       };

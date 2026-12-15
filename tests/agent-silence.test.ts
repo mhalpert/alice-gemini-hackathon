@@ -740,3 +740,9 @@ test('a due check-in holds off while the mic is live, drops if words arrive, and
   for (let ms = 0; ms < LIVE_SILENCE_FIRST_MS + MAX_TALKING_RECHECKS * TALKING_RECHECK_MS; ms += 1_000) clock.advance(1_000);
   assert.equal(replies.length, 2);
 });
+
+test('new looks after a bagged one: the quiet nudge is about the new looks', () => {
+  const bag = { stores: [{ added: [{}] }], total: 60 } as never;
+  assert.equal(pickDeadAirLine({ looks: [{}] as never, pickedLook: null, revealsDone: [], bag, pickedSinceBag: true })?.stage, 'looks');
+  assert.equal(pickDeadAirLine({ looks: [{}] as never, pickedLook: 1, revealsDone: [], bag, pickedSinceBag: false })?.stage, 'bagged');
+});
