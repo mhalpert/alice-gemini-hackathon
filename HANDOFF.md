@@ -187,8 +187,11 @@ Rooms by setup (logs in `data/logs/<room>.jsonl`, copied here):
 - **EasyPanel, when this ships:** mount a volume at `/app/data/library` on both `alice-web` and
   `alice-agent` so refreshes survive deploys. Without it the refresh still works but resets to the
   image copy on each deploy. A deploy with a newer library replaces an older refreshed copy.
-- Library quality: only 108 of 249 sets can serve 3 looks after grading; 73 serve 2 and 68 fall back
-  to a live build. Rebuilding the weak sets (~$15–25) is proposed, not done.
+- Library rebuild 2026-12-14/15: the 138 sets with fewer than 3 looks scoring 6+ were rebuilt with
+  `grade.ts --improve --fill` (Gemini 3.5 Flash-Lite builds, DeepSeek V4.1 Flash grades via OpenCode
+  Go). Sets with 3 servable looks went from 111 to 207 of 249; 27 still have fewer than 2 (mostly
+  formal and business occasions) and build live. 699 new looks built, 240 kept-worthy, 449 rejected.
+  Cost: $1.80 Gemini plus about $1.42 of Go usage.
 
 ## Useful facts
 
