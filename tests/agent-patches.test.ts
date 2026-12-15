@@ -313,3 +313,24 @@ test('summarizeWireEvent: describes text, content and tool responses, skips audi
     { type: 'tool_response', responses: [{ name: 'pick_outfit', scheduling: 'SILENT', will_continue: false }] },
   );
 });
+
+test('speech leak pattern: catches tool, schema and instruction talk, not normal styling talk', async () => {
+  const { SPEECH_LEAK_RE } = await import('../src/agent/patches.ts');
+  for (const leak of [
+    'or maybe I should just pass the sizes directly if the schema allows',
+    'Wait, the error message `Argument sizes.bottom` not found',
+    'Calling add_to_bag now with large',
+    'I will maintain my New York persona and deliver this prompt',
+    '{"output": "Look generation in progress"}',
+  ]) {
+    assert.ok(SPEECH_LEAK_RE.test(leak), leak);
+  }
+  for (const ok of [
+    'Adding large, 36, and 12 to the bag.',
+    'That navy blazer is giving main character energy, I am obsessed.',
+    'Want to see it on you?',
+    'The tote has a heavyweight cotton weave, perfect for the beach.',
+  ]) {
+    assert.ok(!SPEECH_LEAK_RE.test(ok), ok);
+  }
+});

@@ -36,6 +36,8 @@ import {
   type TimerLike,
   type ToolDeps,
   type WorkingNoteParams,
+  matchSearchItem,
+  shopperGaveBudget,
 } from '../src/agent/tools.ts';
 
 interface RecordedLog {
@@ -4289,4 +4291,62 @@ test('answer gate: an answer that lands just after the call still lets it run; o
     await tools2.build_outfits.execute({ occasion: 'dinner', budget_usd: 500 }, fakeToolOpts('b1')),
     /Built \d looks/,
   );
+});
+
+test('budget gate: the first build waits until the shopper gives or waives a budget', async () => {
+  const { page } = createFakePage();
+  const state = createCallStateStore({ roomName: 'r-budgetgate', log: () => {} });
+  const tools = createAgentTools({
+    room: 'r-budgetgate', log: () => {}, page, state, answerGate: true, pickGateWaitMs: 30, deps: makeFakeDeps(),
+  });
+  await tools.set_department.execute({ department: 'men' }, fakeToolOpts('d1'));
+  state.recordShopperTurn('I need something for a beach vacation.', 'u1');
+  const held = await tools.build_outfits.execute({ occasion: 'beach vacation', budget_usd: 500 }, fakeToolOpts('b1'));
+  assert.match(held, /^Held: build_outfits was not run\. The shopper has not given a budget/);
+  state.recordShopperTurn("Let's call it 500.", 'u2');
+  assert.match(await tools.build_outfits.execute({ occasion: 'beach vacation', budget_usd: 500 }, fakeToolOpts('b2')), /Built \d looks/);
+});
+
+test('shopperGaveBudget and matchSearchItem', () => {
+  assert.equal(shopperGaveBudget(['beach vacation please']), false);
+  assert.equal(shopperGaveBudget(['about $300']), true);
+  assert.equal(shopperGaveBudget(['five hundred dollars']), true);
+  assert.equal(shopperGaveBudget(["budget doesn't matter"]), true);
+  assert.equal(shopperGaveBudget(['you pick']), true);
+  const items = [
+    { title: 'Dean Textured Short Sleeve Button Up Shirt - Black' },
+    { title: 'Garment Dyed Poplin Shirt | Sand' },
+    { title: 'Day To Day Slip On Slides - Black' },
+  ];
+  assert.equal(matchSearchItem('Garment Dyed Poplin Shirt', items), 1);
+  assert.equal(matchSearchItem('the poplin shirt', items), 1);
+  assert.equal(matchSearchItem('slides', items), 2);
+  assert.equal(matchSearchItem('something more casual', items), -1);
+});
+
+test('swap gate: a search result goes on the look only after the shopper answers', async () => {
+  const { page } = createFakePage();
+  const state = createCallStateStore({ roomName: 'r-swapgate', log: () => {} });
+  const tools = createAgentTools({
+    room: 'r-swapgate', log: () => {}, page, state, answerGate: true, pickGateWaitMs: 30,
+    deps: makeFakeDeps({
+      async loadStoreModule() {
+        return {
+          async search(): Promise<SearchResult> {
+            return { items: [makeItem({ title: 'Penny Loafer - Brown', price: 80 })], source: 'live', ms: 5 };
+          },
+        };
+      },
+    }),
+  });
+  await tools.set_department.execute({ department: 'men' }, fakeToolOpts('d1'));
+  state.recordShopperTurn('Dinner, about $250.', 'u1');
+  await tools.build_outfits.execute({ occasion: 'dinner', budget_usd: 250 }, fakeToolOpts('b1'));
+  state.recordShopperTurn('Swap the shoes for something else.', 'u2');
+  await tools.search_products.execute({ query: "men's loafers" }, fakeToolOpts('s1'));
+  const held = await tools.swap_piece.execute({ outfit: 1, slot: 'shoes', pick: 1 }, fakeToolOpts('w1'));
+  assert.match(held, /^Held: swap_piece was not run/);
+  state.recordShopperTurn('Yes, swap those in.', 'u3');
+  const done = await tools.swap_piece.execute({ outfit: 1, slot: 'shoes', pick: 1 }, fakeToolOpts('w2'));
+  assert.doesNotMatch(done, /^Held:/);
 });

@@ -55,7 +55,7 @@ import { createSpontaneousTurnGuard, isPromptingWireEvent } from './spontaneous.
 import { startLibraryRefreshSchedule } from '../library/schedule.ts';
 
 /** How long a self-started turn may play before it is cut, in case a shopper transcript is late. */
-const SPONTANEOUS_BLOCK_GRACE_MS = 100;
+const SPONTANEOUS_BLOCK_GRACE_MS = 30;
 
 /** Shopper attribute set by the call page's "Internal testing" switch (see server.ts /api/token). */
 export const INTERNAL_TEST_ATTRIBUTE = 'internal_test';
@@ -582,6 +582,15 @@ export default defineAgent({
     const onWireEvent = (summary: Record<string, unknown>) => {
       if (isPromptingWireEvent(summary)) turnGuard?.onPromptSent();
     };
+    // Leak guard (patches.ts SPEECH_LEAK_RE): stop a turn that turns into tool or prompt talk.
+    const onSpeechLeak = (spoken: string) => {
+      calllog(roomName, 'speech_leak_cut', { spoken });
+      try {
+        void sessionRef?.interrupt({ force: true });
+      } catch (err) {
+        calllog(roomName, 'session_error', { source: 'speech_leak', error: err instanceof Error ? err : new Error(String(err)) });
+      }
+    };
 
     // Patch every RealtimeSession as soon as the model creates it (before WebSocket traffic begins).
     const origCreateSession = model.session.bind(model);
@@ -594,12 +603,15 @@ export default defineAgent({
         // Evaluated when the final show_rack result is about to be sent. Alice often says the rack
         // line after the tool has finished but before its result is delivered (results wait for
         // her to stop talking), so the "already said it" window stays open until this point.
+        // Gemini 4 says the rack line and question in the same turn as its outfit read, often
+        // before this result is delivered; delivering it with a reply request made her ask twice.
+        // The rack result now always goes in silently (rule 2 of the prompt asks for the line).
         shouldSilenceToolResult: (fr) => {
           if (fr.name !== 'show_rack') return false;
-          const alreadySaid = rackLineAlreadySpoken;
           rackActive = false;
-          return alreadySaid;
+          return process.env.ALICE_RACK_FIX === '0' ? rackLineAlreadySpoken : true;
         },
+        onSpeechLeak,
       });
       return rtSession;
     };
@@ -1059,7 +1071,7 @@ export default defineAgent({
         ?.realtimeLLMSession;
     if (liveRtSession && liveRtSession !== activeRealtimeSession) {
       activeRealtimeSession = liveRtSession;
-      applyRealtimeSessionPatches(liveRtSession, { room: roomName, onWireEvent });
+      applyRealtimeSessionPatches(liveRtSession, { room: roomName, onWireEvent, onSpeechLeak });
     } else if (!liveRtSession) {
       applyRealtimeSessionPatches(undefined, { room: roomName });
     }

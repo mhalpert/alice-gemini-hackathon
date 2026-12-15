@@ -379,6 +379,44 @@ const PICK_GATE_POLL_MS = 100;
 /** Results starting with "Held:" are delivered silently (see patches.ts) so Alice is not cut off. */
 export const PICK_GATE_HELD_TEXT =
   'Held: no look was picked. Only the shopper chooses the look, and they have not answered yet. Do not call pick_outfit again and do not walk through any look until they name one. If you have not asked which look they want, ask once in one short line; otherwise say nothing and wait.';
+export const BUDGET_GATE_HELD_TEXT =
+  'Held: build_outfits was not run. The shopper has not given a budget yet. Ask just "What\'s the budget?" in one short line, then wait for their answer before building.';
+export const SWAP_GATE_HELD_TEXT =
+  'Held: swap_piece was not run. The shopper has not agreed to a specific product from the search yet. Name ONE result (real name and price), ask yes or no, and call swap_piece with its pick number only after they say yes.';
+/** Words that mean the shopper gave, or waived, a budget. */
+const BUDGET_CUE_RE =
+  /\$\s?\d|\b\d{2,5}\b|\bhundred\b|\bthousand\b|\bgrand\b|\bbucks\b|\bdollars?\b|\bbudget\b|no (?:limit|budget)|doesn'?t matter|don'?t care|whatever|you (?:pick|decide|choose)|surprise me/i;
+
+export function shopperGaveBudget(turns: readonly string[]): boolean {
+  return turns.some((t) => BUDGET_CUE_RE.test(t));
+}
+
+const SEARCH_MATCH_STOPWORDS = new Set(['the', 'and', 'with', 'that', 'this', 'one', 'for', 'from', 'some', 'those', 'these']);
+
+/**
+ * When a swap names a product ("the Garment Dyed Poplin Shirt", "the poplin one"), find it in the
+ * last search results so the exact product is used instead of a fresh, different search.
+ * Returns a 0-based index, or -1 when nothing matches well enough.
+ */
+export function matchSearchItem(request: string, items: readonly Pick<Item, 'title'>[]): number {
+  const tokens = (request.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter(
+    (t) => t.length >= 3 && !SEARCH_MATCH_STOPWORDS.has(t),
+  );
+  if (tokens.length === 0) return -1;
+  let best = -1;
+  let bestScore = 0;
+  items.forEach((item, idx) => {
+    const title = String(item.title ?? '').toLowerCase();
+    const score = tokens.filter((t) => title.includes(t)).length;
+    if (score > bestScore) {
+      best = idx;
+      bestScore = score;
+    }
+  });
+  const needed = tokens.length === 1 ? 1 : Math.max(2, Math.ceil(tokens.length * 0.6));
+  return bestScore >= needed ? best : -1;
+}
+
 export const PICK_GATE_BUILD_LINE =
   'The shopper chooses the look: after you present them, stop and wait. Never call pick_outfit until the shopper names a look or tells you to choose.';
 export const ANSWER_GATED_TOOLS: ReadonlySet<string> = new Set([
@@ -1411,6 +1449,8 @@ export function createAgentTools(options: ToolRuntimeOptions) {
   const baggedLooks = new Map<string, BaggedLookState>();
   const pendingBagReservations = new Map<symbol, { key: string; amount: number }>();
   let lastSearchItems: Item[] = [];
+  // Shopper turn count when the last search results went on screen (swap confirmation gate).
+  let lastSearchShopperTurn = -1;
   let buildGen = 0;
   let activeBuild: ActiveBuild | null = null;
   let rackCalled = false;
@@ -2151,6 +2191,16 @@ export function createAgentTools(options: ToolRuntimeOptions) {
           return 'Department is not set yet. Decide men or women yourself, call set_department first, then call build_outfits.';
         }
 
+        // Budget gate: the first build waits for the shopper to give (or waive) a budget.
+        if (options.answerGate && !stateStore.get().express && stateStore.get().budget.given === null) {
+          const gaveBudget = await waitUntil(() => shopperGaveBudget(stateStore.getRecentShopperTurns()));
+          if (!gaveBudget) {
+            wrapper.invalidate();
+            logFn(options.room, 'budget_gate', { occasion, budget_usd, blocked: true });
+            return BUDGET_GATE_HELD_TEXT;
+          }
+        }
+
         const budgetCapped = budget_usd > MAX_BUDGET_USD;
         const effectiveBudget = budgetCapped ? MAX_BUDGET_USD : budget_usd;
         const occasionNorm = normalizeOccasion(occasion);
@@ -2643,10 +2693,32 @@ export function createAgentTools(options: ToolRuntimeOptions) {
       }),
       execute: wrapper.wrap(
         'swap_piece',
-        async ({ outfit: requestedOutfit, slot, request, pick }, { toolCallId }) => {
+        async ({ outfit: requestedOutfit, slot, request, pick: pickArg }, { toolCallId }) => {
         const resolved = resolveLook(requestedOutfit);
         if (!resolved) {
           return `No look selected for a swap. ${availableLookHint()}`;
+        }
+
+        // A swap that names a product from the last search uses that exact product.
+        let pick = pickArg;
+        if (pick === undefined && typeof request === 'string' && request.trim() && lastSearchItems.length > 0) {
+          const idx = matchSearchItem(request, lastSearchItems);
+          if (idx >= 0) {
+            pick = idx + 1;
+            logFn(options.room, 'swap_request_matched', { request, pick, title: lastSearchItems[idx]!.title });
+          }
+        }
+
+        // Swap gate: a product from the search goes on the look only after the shopper has
+        // spoken since those results appeared (her own "should we swap it in?" needs an answer).
+        if (pick !== undefined && options.answerGate && !stateStore.get().express && lastSearchShopperTurn >= 0) {
+          const since = lastSearchShopperTurn;
+          const agreed = await waitUntil(() => stateStore.getShopperTurnCount() > since);
+          if (!agreed) {
+            wrapper.invalidate();
+            logFn(options.room, 'swap_gate', { pick, blocked: true });
+            return SWAP_GATE_HELD_TEXT;
+          }
         }
 
         const { lookNum, outfit } = resolved;
@@ -3095,6 +3167,7 @@ export function createAgentTools(options: ToolRuntimeOptions) {
           const res = await searchFn(query, gender, searchOpts);
           const items = Array.isArray(res?.items) ? res.items : [];
           lastSearchItems = items.slice(0, 8);
+          lastSearchShopperTurn = stateStore.getShopperTurnCount();
           wrapper.invalidate('search_products');
           const reply = await page.send('showSearch', { query, items });
 

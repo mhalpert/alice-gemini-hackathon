@@ -381,9 +381,9 @@ test('walkthrough after pick_outfit sends showPiece per piece then hidePiece, sp
   // pick_outfit must start tryOnExtras immediately (not delayed by walkthrough) and instruct model to stay quiet.
   assert.equal(extrasStartedAt, clock.now(), 'walkthrough must not delay tryOnExtras');
   assert.match(pickRes, /walkthrough/i);
-  assert.match(pickRes, /say nothing until it ends/i);
+  assert.match(pickRes, /say nothing while it plays/i);
   assert.match(pickRes, /Want to see it on you\?/);
-  assert.match(pickRes, /do not repeat it/i);
+  assert.match(pickRes, /when it ends you will be asked to close with/i);
   assert.equal(walkthrough.isActive, true);
 
   // Piece 0 (layer) shown immediately with showPiece + spoken line.
@@ -688,5 +688,5 @@ test('walkthrough stops immediately (sends hidePiece) when shopper speaks or on 
   await flushMicrotasks();
   const expressPick = await expressTools.pick_outfit.execute({ outfit: 1 }, fakeToolOpts('ep1'));
   assert.equal(expressStateWt.isActive, false);
-  assert.doesNotMatch(expressPick, /say nothing until it ends/i);
+  assert.doesNotMatch(expressPick, /say nothing while it plays/i);
 });

@@ -6831,6 +6831,8 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
 
       closeProductPanel();
       leaveSearchView();
+      // New looks are the focus: fold the bag away (its badge still shows the count).
+      closeBagDrawer();
 
       if (payload.replace === true) {
         cancelPickedMotion(activePickedRefs);
@@ -6887,6 +6889,8 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
       if (!state.outfits.has(payload.outfit)) {
         return { ok: false, error: `Unknown outfit: ${payload.outfit}` };
       }
+      // Looking at a look: keep the bag folded away until something is bagged again.
+      closeBagDrawer();
 
       leaveSearchView();
 

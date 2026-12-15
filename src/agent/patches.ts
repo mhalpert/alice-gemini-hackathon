@@ -109,6 +109,13 @@ export function summarizeWireEvent(event: unknown): Record<string, unknown> | nu
   return { type: ev.type ?? 'unknown' };
 }
 
+/**
+ * Speech that is clearly not Alice talking to a shopper: tool names, code, schema or error talk,
+ * or her instructions. Gemini 4 Live sometimes says its private reasoning out loud.
+ */
+export const SPEECH_LEAK_RE =
+  /`|\bschema\b|\bargument\b|\bdeclaration\b|\berror message\b|\btool (?:call|result|output|response)s?\b|\bfunction call\b|\bsystem prompt\b|\bCALL STATE\b|\bpersona\b|\b(?:add_to_bag|build_outfits|pick_outfit|show_on_me|swap_piece|search_products|remove_from_bag|show_rack|set_department)\b|<\/?[a-z_]+>|\{\s*"|\bI should (?:just )?(?:call|pass|use)\b|\bthe (?:shopper|user) (?:said|asked|wants)\b/i;
+
 export function applyRealtimeSessionPatches(
   rtSession: unknown,
   options: {
@@ -118,6 +125,8 @@ export function applyRealtimeSessionPatches(
     shouldSilenceToolResult?: (fr: FunctionResponseLike) => boolean;
     /** Called with a summary of every non-audio event sent to Gemini (see summarizeWireEvent). */
     onWireEvent?: (summary: Record<string, unknown>) => void;
+    /** Called once per turn when Alice's live speech turns into tool or prompt talk (see SPEECH_LEAK_RE). */
+    onSpeechLeak?: (spokenSoFar: string) => void;
   },
 ): PatchResult {
   const logFn = options.log ?? calllog;
@@ -221,6 +230,39 @@ export function applyRealtimeSessionPatches(
       return result;
     };
     patched.push('getToolResultsForRealtime');
+  }
+
+  // Leak guard: watch Alice's live speech text and stop her turn the moment it becomes tool,
+  // code or instruction talk, instead of letting her read it all out.
+  const anyTarget = target as unknown as {
+    handleServerContent?: (sc: unknown) => unknown;
+    startNewGeneration?: (...args: unknown[]) => unknown;
+  };
+  if (options.onSpeechLeak && typeof anyTarget.handleServerContent === 'function') {
+    const origHandle = anyTarget.handleServerContent;
+    let spoken = '';
+    let fired = false;
+    anyTarget.handleServerContent = function (this: unknown, sc: unknown) {
+      try {
+        const content = sc as { outputTranscription?: { text?: string }; turnComplete?: boolean; generationComplete?: boolean } | null;
+        const piece = content?.outputTranscription?.text;
+        if (typeof piece === 'string' && piece) {
+          spoken += piece;
+          if (!fired && SPEECH_LEAK_RE.test(spoken)) {
+            fired = true;
+            options.onSpeechLeak?.(spoken.slice(-300));
+          }
+        }
+        if (content?.turnComplete || content?.generationComplete) {
+          spoken = '';
+          fired = false;
+        }
+      } catch {
+        // The guard must never break the call.
+      }
+      return origHandle.call(this, sc);
+    };
+    patched.push('handleServerContent');
   }
 
   // Trial only: ALICE_DEBUG_WIRE=1 logs every non-audio event the agent sends to Gemini Live

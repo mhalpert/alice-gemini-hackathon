@@ -16,6 +16,8 @@ export const WALKTHROUGH_LEAD_INS: readonly string[] = [
 ];
 
 export const WALKTHROUGH_END_QUESTION = 'Want to see it on you?';
+/** How long to wait for the closing question before asking her once more. */
+export const WALKTHROUGH_QUESTION_RETRY_MS = 5_000;
 
 export type WalkthroughLogFn = (
   room: string,
@@ -492,7 +494,7 @@ export function buildWalkthroughQuestionInstruction(): string {
  * Tool-result instruction appended to `pick_outfit` when the walkthrough is active.
  */
 export function buildWalkthroughPickInstruction(): string {
-  return `A piece-by-piece walkthrough of the pieces is now playing on screen with its own narration. Say nothing until it ends, then nothing more than the question "${WALKTHROUGH_END_QUESTION}" (the walkthrough asks it; do not repeat it).`;
+  return `A piece-by-piece walkthrough of the pieces is now playing on screen with its own narration. Say nothing while it plays; when it ends you will be asked to close with "${WALKTHROUGH_END_QUESTION}".`;
 }
 
 function sanitizeImageUrl(raw: unknown): string {
@@ -550,6 +552,15 @@ export function createWalkthroughController(
     options.clearTimeoutFn ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
 
   let agentState: AgentStateValue = options.initialAgentState ?? 'initializing';
+  // Closing question follow-up: Gemini 4 sometimes stays silent after the closing request.
+  let questionTimer: TimerHandle | null = null;
+  let questionAnswered = false;
+  const clearQuestionTimer = () => {
+    if (questionTimer !== null) {
+      clearTimeoutFn(questionTimer);
+      questionTimer = null;
+    }
+  };
   let userState: string = options.initialUserState ?? 'listening';
   let disposed = false;
   let useHighlightFallback = false;
@@ -629,6 +640,19 @@ export function createWalkthroughController(
     if (disposed || userState === 'speaking') return;
     try {
       options.generateReply({ instructions: buildWalkthroughQuestionInstruction() });
+      // If she has not started speaking within a few seconds and the shopper is quiet, ask once more.
+      clearQuestionTimer();
+      questionAnswered = false;
+      questionTimer = setTimeoutFn(() => {
+        questionTimer = null;
+        if (disposed || questionAnswered || userState === 'speaking' || agentState === 'speaking') return;
+        logFn(options.room, 'walkthrough_question_retry', { outfit: run.outfitNumber });
+        try {
+          options.generateReply({ instructions: `Say exactly: "${WALKTHROUGH_END_QUESTION}"` });
+        } catch {
+          // Never throw from the follow-up.
+        }
+      }, WALKTHROUGH_QUESTION_RETRY_MS);
     } catch (err) {
       logFn(options.room, 'session_error', {
         source: 'walkthrough_question',
@@ -850,6 +874,10 @@ export function createWalkthroughController(
       if (disposed) return;
       const prevState = agentState;
       agentState = nextState;
+      if (nextState === 'speaking' && questionTimer !== null) {
+        questionAnswered = true;
+        clearQuestionTimer();
+      }
 
       if (!active || active.sending) return;
 
@@ -874,12 +902,17 @@ export function createWalkthroughController(
     },
 
     onShopperSpoke(): void {
+      if (questionTimer !== null) {
+        questionAnswered = true;
+        clearQuestionTimer();
+      }
       if (disposed || !active) return;
       stopInternal('shopper_spoke');
     },
 
     dispose(): void {
       if (disposed) return;
+      clearQuestionTimer();
       stopInternal('disposed');
       disposed = true;
     },
