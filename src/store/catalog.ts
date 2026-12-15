@@ -1,4 +1,11 @@
 import type { Gender, Item, SearchResult } from '../types.ts';
+
+/** "Large (L)", "L", "large", "Extra large (XL)" → the letter size they stand for, else null. */
+export function sizeLetterOfLabel(label: string): string | null {
+  const trimmed = String(label ?? '').trim();
+  const paren = /\(([A-Za-z0-9]{1,4})\)\s*$/.exec(trimmed);
+  return toCanonicalLetter(paren ? paren[1]! : trimmed) ?? toCanonicalLetter(trimmed.replace(/\s*\(.*\)\s*$/, ''));
+}
 import type { ShopMcpClient } from './shopmcp.ts';
 import type { SavedStore } from './saved.ts';
 import { shopMcp } from './shopmcp.ts';
@@ -9,6 +16,7 @@ import {
   detectShoeLabelSystem,
   matchSizeDetail,
   parseWaistInseam,
+  toCanonicalLetter,
 } from './sizing.ts';
 
 export const CONTEXT = { currency: 'USD', address_country: 'US' } as const;
@@ -1035,6 +1043,18 @@ function matchCompanionSizeValue(
           nearest: null,
           reason: `${size} is not offered (sizes: ${offered})`,
         };
+      }
+
+      if (!matched.available || !matched.exists) {
+        // Some stores list a size twice (an old sold-out "L" next to a current "Large (L)"):
+        // use the in-stock listing of the same size before calling it sold out.
+        const letter = sizeLetterOfLabel(matched.label);
+        if (letter) {
+          const sameSize = sizeOption.values.find(
+            (v) => v !== matched && v.available && v.exists && sizeLetterOfLabel(v.label) === letter,
+          );
+          if (sameSize) matched = sameSize;
+        }
       }
 
       if (!matched.available || !matched.exists) {

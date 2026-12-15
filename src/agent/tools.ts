@@ -84,6 +84,8 @@ export const DEFAULT_HIGHLIGHT_WALK_MS = 2_200;
 export const DEFAULT_WEATHER_TIMEOUT_MS = 2_500;
 export const DEFAULT_RACK_QUERY_TIMEOUT_MS = 3_500;
 export const MAX_RACK_ITEMS = 12;
+/** Most rack slots camera-photo matches may take before Alice's own searches are used up. */
+export const RACK_PHOTO_SLOTS = 4;
 
 export const FAST_BUILD_RESULT_PREFIX =
   'The looks are ALREADY on screen. Do not say you are pulling or building anything and do not say they are finally in: present them now.';
@@ -2126,7 +2128,7 @@ export function createAgentTools(options: ToolRuntimeOptions) {
 
     build_outfits: llm.tool({
       description:
-        'Build three complete outfit looks for the shopper based on occasion and budget. Only one build may run at a time; once looks are on screen, call again only when the shopper asks for different looks or changes occasion or budget—handle passing style remarks by presenting what fits or using swap_piece.',
+        'Build three complete outfit looks for the shopper based on occasion and budget. Use this whenever the shopper asks for outfits or looks for an occasion, including a second occasion later in the call (e.g. "outfits for the pool" after a dinner look); keep the known budget unless they give a new one. Only one build may run at a time; once looks are on screen, call again only when the shopper asks for different looks or changes occasion or budget—handle passing style remarks by presenting what fits or using swap_piece.',
       parameters: z.object({
         occasion: z.string().describe('The event or occasion the shopper is dressing for'),
         budget_usd: z.number().describe('Total budget in US dollars'),
@@ -3000,27 +3002,38 @@ export function createAgentTools(options: ToolRuntimeOptions) {
             return true;
           };
 
-          for (const item of photoItems) {
-            if (merged.length >= MAX_RACK_ITEMS) break;
-            tryAdd(item);
-          }
-
+          // Alice's own searches name what she sees ("button down shirt", "chinos"), so they lead.
+          // Camera-photo matches lean toward whatever the stores stock most (often streetwear),
+          // so they get at most a third of the rack, then fill any gaps.
+          const photoSlots = Math.min(RACK_PHOTO_SLOTS, photoItems.length);
           const cursors = queryItemLists.map(() => 0);
-          while (merged.length < MAX_RACK_ITEMS) {
-            let addedInRound = false;
-            for (let qi = 0; qi < queryItemLists.length && merged.length < MAX_RACK_ITEMS; qi += 1) {
-              const list = queryItemLists[qi]!;
-              while (cursors[qi]! < list.length) {
-                const candidate = list[cursors[qi]!]!;
-                cursors[qi] = cursors[qi]! + 1;
-                if (tryAdd(candidate)) {
-                  addedInRound = true;
-                  break;
+          const fillFromQueries = (limit: number) => {
+            while (merged.length < limit) {
+              let addedInRound = false;
+              for (let qi = 0; qi < queryItemLists.length && merged.length < limit; qi += 1) {
+                const list = queryItemLists[qi]!;
+                while (cursors[qi]! < list.length) {
+                  const candidate = list[cursors[qi]!]!;
+                  cursors[qi] = cursors[qi]! + 1;
+                  if (tryAdd(candidate)) {
+                    addedInRound = true;
+                    break;
+                  }
                 }
               }
+              if (!addedInRound) break;
             }
-            if (!addedInRound) break;
-          }
+          };
+          fillFromQueries(MAX_RACK_ITEMS - photoSlots);
+          let photoCursor = 0;
+          const fillFromPhoto = (limit: number) => {
+            while (merged.length < limit && photoCursor < photoItems.length) {
+              tryAdd(photoItems[photoCursor]);
+              photoCursor += 1;
+            }
+          };
+          fillFromPhoto(MAX_RACK_ITEMS);
+          fillFromQueries(MAX_RACK_ITEMS);
 
           const perQueryCounts = queryItemLists.map((list) => list.length);
           const ms = Math.max(0, Math.round(nowFn() - started));
@@ -3050,7 +3063,8 @@ export function createAgentTools(options: ToolRuntimeOptions) {
     }),
 
     search_products: llm.tool({
-      description: 'Search the store catalog for standalone products.',
+      description:
+        'Search the store catalog for one specific kind of item the shopper names (e.g. "black loafers", "a linen shirt"). Never use it for outfits or looks for an occasion: that is build_outfits.',
       parameters: z.object({
         query: z.string().describe('Product search query'),
         max_price: z.number().optional().describe('Optional maximum price in US dollars'),

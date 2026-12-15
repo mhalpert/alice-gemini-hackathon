@@ -24,6 +24,14 @@ export function getLogDir(): string {
   return path.resolve(process.cwd(), 'data', 'logs');
 }
 
+/** Mirror call events to stdout: on in production, ALICE_CALLLOG_STDOUT=1 / 0 forces it on / off. */
+export function mirrorToStdout(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = env.ALICE_CALLLOG_STDOUT?.trim();
+  if (raw === '1') return true;
+  if (raw === '0') return false;
+  return env.NODE_ENV === 'production';
+}
+
 export function getCallLogPath(room: string): string {
   return path.join(getLogDir(), `${sanitizeRoomName(room)}.jsonl`);
 }
@@ -192,6 +200,11 @@ export function calllog(room: string, ev: string, data?: Record<string, unknown>
     }
 
     appendFileSync(filePath, `${JSON.stringify(record)}\n`, 'utf8');
+    if (mirrorToStdout()) {
+      // One line per event on the service output, so the server's log collection keeps calls
+      // that the container's own files lose on the next deploy. Same redaction as the file.
+      process.stdout.write(`[calllog] ${JSON.stringify({ room: sanitizeRoomName(room), ...record })}\n`);
+    }
   } catch {
     // calllog must never throw.
   }

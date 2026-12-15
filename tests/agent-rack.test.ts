@@ -281,7 +281,7 @@ test('show_rack falls back from searchMixed to search when store only exports se
   assert.equal(state.get().department, null);
 });
 
-test('show_rack uses searchByPhoto when exported and frame is available, putting photo items first and deduping against text', async () => {
+test('show_rack uses searchByPhoto when exported and frame is available, putting her own searches first and deduping photo matches', async () => {
   const logs: RecordedLog[] = [];
   const { page, calls } = createFakePage();
   const fakeJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x01, 0x02]);
@@ -343,7 +343,8 @@ test('show_rack uses searchByPhoto when exported and frame is available, putting
   const payload = calls[0]!.payload as PageActions['showSearch'];
   assert.deepEqual(
     payload.items.map((i) => i.id),
-    ['p1', 'p2', 't1', 't3', 't2', 't4'],
+    // Her searches round-robin first (p1 came back from "cropped jacket"), then photo matches.
+    ['p1', 't3', 't1', 't4', 't2', 'p2'],
   );
   assert.match(res, /^Rack is on screen: 6 items in downtown chic\./);
 
@@ -608,4 +609,35 @@ test('show_rack runs only once per call; second call returns Rack already shown 
   // Only one rack_start and one rack_done were logged.
   assert.equal(logs.filter((l) => l.ev === 'rack_start').length, 1);
   assert.equal(logs.filter((l) => l.ev === 'rack_done').length, 1);
+});
+
+test('show_rack gives camera-photo matches at most a third of a full rack', async () => {
+  const { page, calls } = createFakePage();
+  const many = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => makeRackItem(`${prefix}${i}`));
+  const tools = createAgentTools({
+    room: 'r-rack-share',
+    log: () => {},
+    page,
+    getLatestFrameJpeg: () => new Uint8Array([0xff, 0xd8, 0xff]),
+    deps: {
+      async loadStoreModule() {
+        return {
+          async searchMixed(query: string): Promise<SearchResult> {
+            return { items: many(query.startsWith('button') ? 'a' : 'b', 8), source: 'live', ms: 5 };
+          },
+          async searchByPhoto(): Promise<SearchResult> {
+            return { items: many('photo', 10), source: 'live', ms: 5 };
+          },
+        };
+      },
+    },
+  });
+  await tools.show_rack.execute(
+    { style: 'smart casual', queries: ['button down shirt', 'tailored chinos'], department: 'men' },
+    fakeToolOpts('rk-share-1'),
+  );
+  const ids = (calls[0]!.payload as PageActions['showSearch']).items.map((i) => i.id);
+  assert.equal(ids.length, 12);
+  assert.equal(ids.filter((id) => id.startsWith('photo')).length, 4);
+  assert.ok(ids.slice(0, 8).every((id) => !id.startsWith('photo')), 'her searches lead the rack');
 });

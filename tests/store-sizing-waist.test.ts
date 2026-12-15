@@ -28,3 +28,11 @@ test('leaves other cases alone: numeric asks, letter-sized trousers, tops, women
   assert.equal(matchSizeDetail('large', WAISTS, { slot: 'top', gender: 'men' }).waistChoices, undefined);
   assert.equal(matchSizeDetail('large', WAISTS, { slot: 'bottom', gender: 'women' }).waistChoices, undefined);
 });
+
+test('a size listed twice uses the in-stock listing ("L" sold out, "Large (L)" in stock)', async () => {
+  const { sizeLetterOfLabel } = await import('../src/store/catalog.ts');
+  assert.equal(sizeLetterOfLabel('Large (L)'), 'L');
+  assert.equal(sizeLetterOfLabel('L'), 'L');
+  assert.equal(sizeLetterOfLabel('Extra large (XL)'), 'XL');
+  assert.equal(sizeLetterOfLabel('32'), null);
+});

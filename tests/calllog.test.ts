@@ -385,3 +385,37 @@ test('sanitizeValue handles a 5 MB string quickly and truncates to MAX_STRING_LE
   assert.ok(!result.includes('AIza'));
   assert.ok(elapsedMs < 500, `expected fast redaction of 5 MB string, took ${elapsedMs.toFixed(1)}ms`);
 });
+
+test('call events are mirrored to stdout in production (or when forced) with secrets redacted', async () => {
+  const { calllog, mirrorToStdout } = await import('../src/calllog.ts');
+  assert.equal(mirrorToStdout({}), false);
+  assert.equal(mirrorToStdout({ NODE_ENV: 'production' }), true);
+  assert.equal(mirrorToStdout({ NODE_ENV: 'production', ALICE_CALLLOG_STDOUT: '0' }), false);
+  assert.equal(mirrorToStdout({ ALICE_CALLLOG_STDOUT: '1' }), true);
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'alice-calllog-stdout-'));
+  const prevDir = process.env.ALICE_LOG_DIR;
+  const prevFlag = process.env.ALICE_CALLLOG_STDOUT;
+  process.env.ALICE_LOG_DIR = dir;
+  process.env.ALICE_CALLLOG_STDOUT = '1';
+  const lines: string[] = [];
+  const orig = process.stdout.write.bind(process.stdout);
+  (process.stdout as unknown as { write: (c: string) => boolean }).write = (c: string) => {
+    lines.push(String(c));
+    return true;
+  };
+  try {
+    calllog('room-stdout', 'user_said', { text: 'hello', key: 'AIzaSyD-fake-key-1234567890abcdef' });
+  } finally {
+    (process.stdout as unknown as { write: typeof orig }).write = orig;
+    if (prevDir === undefined) delete process.env.ALICE_LOG_DIR; else process.env.ALICE_LOG_DIR = prevDir;
+    if (prevFlag === undefined) delete process.env.ALICE_CALLLOG_STDOUT; else process.env.ALICE_CALLLOG_STDOUT = prevFlag;
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const line = lines.find((l) => l.startsWith('[calllog] '));
+  assert.ok(line, 'an event line was written to stdout');
+  const rec = JSON.parse(line!.slice('[calllog] '.length));
+  assert.equal(rec.room, 'room-stdout');
+  assert.equal(rec.ev, 'user_said');
+  assert.doesNotMatch(line!, /AIzaSy/);
+});
