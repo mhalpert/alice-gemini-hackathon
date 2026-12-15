@@ -24,6 +24,8 @@ export interface Critique {
 export interface CritiqueOptions {
   timeoutMs?: number;
   room?: string;
+  /** Offline grading only: times to retry a look after a busy or rate-limit reply (default 0). */
+  retries?: number;
 }
 
 let customFetch: typeof fetch | null = null;
@@ -109,6 +111,66 @@ function logCritique(room: string | undefined, outfit: Outfit, critique: Critiqu
   }
 }
 
+/**
+ * Grader models reached through OpenCode's pay-per-use Inference API (OpenAI-style chat
+ * completions, billed to the OpenCode Console balance), e.g.
+ * ALICE_MODEL_CRITIC=opencode/deepseek-v4.1-flash with OPENCODE_API_KEY set to a Console API key.
+ * Not the Go subscription: OpenCode reserves Go for coding agents. Trial: offline library grading
+ * only; live calls keep the Gemini grader.
+ */
+export const OPENCODE_PREFIX = 'opencode/';
+const OPENCODE_BASE = process.env.OPENCODE_BASE_URL?.trim() || 'https://opencode.ai/inference/openai/v1';
+// OpenCode Go asks clients to send a stable session ID per conversation; one per grading run.
+const OPENCODE_SESSION = `alice-grader-${process.pid}-${Date.now()}`;
+
+async function callOpenCode(
+  fetchFn: typeof fetch,
+  model: string,
+  key: string,
+  parts: Record<string, unknown>[],
+  signal: AbortSignal,
+): Promise<{ text: string; input_tokens: number; output_tokens: number }> {
+  const content = parts.map((part) => {
+    const inline = part.inlineData as { mimeType: string; data: string } | undefined;
+    return inline
+      ? { type: 'image_url', image_url: { url: `data:${inline.mimeType};base64,${inline.data}` } }
+      : { type: 'text', text: String(part.text ?? '') };
+  });
+  const res = await fetchFn(`${OPENCODE_BASE}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${key}`,
+      'user-agent': 'alice-library-grader/1.0',
+      'x-opencode-session': OPENCODE_SESSION,
+    },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'user', content },
+      ],
+      response_format: { type: 'json_schema', json_schema: { name: 'critique', schema: SCHEMA, strict: false } },
+      reasoning_effort: 'low',
+      temperature: 0.2,
+    }),
+    signal,
+  });
+  const body = (await res.json().catch(() => ({}))) as any;
+  if (!res.ok) {
+    throw new Error(`opencode/${model} ${res.status}: ${body?.error?.message ?? res.statusText}`.slice(0, 300));
+  }
+  let text = String(body?.choices?.[0]?.message?.content ?? '').trim();
+  // Some models wrap JSON in a code fence despite the response format.
+  text = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  if (!text) throw new Error(`opencode/${model}: empty reply (${body?.choices?.[0]?.finish_reason ?? 'no choice'})`);
+  return {
+    text,
+    input_tokens: Number(body?.usage?.prompt_tokens ?? 0),
+    output_tokens: Number(body?.usage?.completion_tokens ?? 0),
+  };
+}
+
 export async function critiqueOutfit(outfit: Outfit, brief: Brief, opts: CritiqueOptions = {}): Promise<Critique> {
   const started = performance.now();
   const elapsed = () => Math.round(performance.now() - started);
@@ -116,8 +178,11 @@ export async function critiqueOutfit(outfit: Outfit, brief: Brief, opts: Critiqu
   const timeoutMs = opts.timeoutMs ?? 20000;
 
   try {
-    const key = process.env.GOOGLE_API_KEY || process.env.GOOGLE_TRYON_API_KEY;
-    if (!key) throw new Error('GOOGLE_API_KEY is not set');
+    const viaOpenCode = model.startsWith(OPENCODE_PREFIX);
+    const key = viaOpenCode
+      ? process.env.OPENCODE_API_KEY
+      : process.env.GOOGLE_API_KEY || process.env.GOOGLE_TRYON_API_KEY;
+    if (!key) throw new Error(viaOpenCode ? 'OPENCODE_API_KEY is not set' : 'GOOGLE_API_KEY is not set');
 
     const signal = AbortSignal.timeout(timeoutMs);
     const images = await Promise.all(
@@ -149,6 +214,12 @@ export async function critiqueOutfit(outfit: Outfit, brief: Brief, opts: Critiqu
     parts.push({ text: `Total: $${outfit.total}` });
 
     const fetchFn = customFetch ?? globalThis.fetch;
+    let text: string;
+    let input_tokens: number;
+    let output_tokens: number;
+    if (viaOpenCode) {
+      ({ text, input_tokens, output_tokens } = await callOpenCode(fetchFn, model.slice(OPENCODE_PREFIX.length), key, parts, signal));
+    } else {
     const res = await fetchFn(`${BASE}/models/${model}:generateContent`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
@@ -170,12 +241,15 @@ export async function critiqueOutfit(outfit: Outfit, brief: Brief, opts: Critiqu
       throw new Error(`${model} ${res.status}: ${body?.error?.message ?? res.statusText}`.slice(0, 300));
     }
 
-    const text: string = (body?.candidates?.[0]?.content?.parts ?? [])
+    text = (body?.candidates?.[0]?.content?.parts ?? [])
       .filter((p: any) => typeof p?.text === 'string' && !p.thought)
       .map((p: any) => p.text)
       .join('');
     if (!text) {
       throw new Error(`${model}: empty reply (${body?.candidates?.[0]?.finishReason ?? 'no candidate'})`);
+    }
+    input_tokens = Number(body?.usageMetadata?.promptTokenCount ?? 0);
+    output_tokens = Number(body?.usageMetadata?.candidatesTokenCount ?? 0) + Number(body?.usageMetadata?.thoughtsTokenCount ?? 0);
     }
 
     let raw: any;
@@ -209,8 +283,6 @@ export async function critiqueOutfit(outfit: Outfit, brief: Brief, opts: Critiqu
     }
 
     const ms = elapsed();
-    const input_tokens = Number(body?.usageMetadata?.promptTokenCount ?? 0);
-    const output_tokens = Number(body?.usageMetadata?.candidatesTokenCount ?? 0) + Number(body?.usageMetadata?.thoughtsTokenCount ?? 0);
     recordCost({ model, job: 'brain_critic', input_tokens, output_tokens, ms }).catch(() => {});
 
     const critique: Critique = {
@@ -245,6 +317,20 @@ export async function critiqueOutfit(outfit: Outfit, brief: Brief, opts: Critiqu
   }
 }
 
+/** Google's "busy" and rate-limit replies: worth waiting and asking again (offline grading only). */
+const TRANSIENT_CRITIC_ERROR_RE = /\b(?:429|500|503)\b|high demand|overloaded|try again later/i;
+
+async function critiqueWithRetry(outfit: Outfit, brief: Brief, opts: CritiqueOptions): Promise<Critique> {
+  const retries = Math.max(0, Math.floor(opts.retries ?? 0));
+  let critique = await critiqueOutfit(outfit, brief, opts);
+  for (let attempt = 1; attempt <= retries && critique.error && TRANSIENT_CRITIC_ERROR_RE.test(critique.error); attempt++) {
+    const waitMs = Math.min(60_000, 5_000 * 2 ** (attempt - 1));
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+    critique = await critiqueOutfit(outfit, brief, opts);
+  }
+  return critique;
+}
+
 export async function critiqueAll(outfits: Outfit[], brief: Brief, opts: CritiqueOptions = {}): Promise<Critique[]> {
-  return Promise.all(outfits.map((outfit) => critiqueOutfit(outfit, brief, opts)));
+  return Promise.all(outfits.map((outfit) => critiqueWithRetry(outfit, brief, opts)));
 }

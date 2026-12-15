@@ -116,7 +116,9 @@ test('parseArgs parses --only, --gender, --regrade, --improve, --max-attempts, -
     maxAttempts: 3,
     keep: 3,
     all: false,
+    fill: false,
   });
+  assert.equal(parseArgs(['--improve', '--fill']).fill, true);
   const parsed = parseArgs([
     '--only', 'gala,interview-bank',
     '--gender', 'men',
@@ -765,7 +767,7 @@ test('runImprove with --all and --keep 5 gives a passing 3-look set one improve 
   // Without --all, both passing sets are skipped even when keep=5.
   let withoutAllCalls = 0;
   const skippedRes = await runImprove(
-    { only: null, genders: ['men'], maxAttempts: 3, keep: 5, all: false },
+    { only: null, genders: ['men'], maxAttempts: 3, keep: 5, all: false, fill: false },
     {
       buildLive: async () => {
         withoutAllCalls += 1;
@@ -782,7 +784,7 @@ test('runImprove with --all and --keep 5 gives a passing 3-look set one improve 
   // brunch (already 5 passing looks) is skipped.
   let buildCalls = 0;
   const allRes = await runImprove(
-    { only: null, genders: ['men'], maxAttempts: 3, keep: 5, all: true },
+    { only: null, genders: ['men'], maxAttempts: 3, keep: 5, all: true, fill: false },
     {
       buildLive: async (brief) => {
         buildCalls += 1;

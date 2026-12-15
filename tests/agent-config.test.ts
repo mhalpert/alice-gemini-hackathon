@@ -14,7 +14,7 @@ test('loadConfig returns expected defaults when env is empty', () => {
   const cfg = loadConfig({});
   assert.equal(cfg.googleApiKey, undefined);
   assert.equal(cfg.agentName, 'alice');
-  assert.equal(cfg.modelLive, 'gemini-3.8-live');
+  assert.equal(cfg.modelLive, 'gemini-4-live');
   assert.equal(cfg.geminiVoice, 'Aoede');
   assert.equal(cfg.language, 'en-US');
   assert.equal(cfg.avatar, 'none');

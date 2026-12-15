@@ -56,6 +56,11 @@ export function estimateCostUsd(entry: {
       return (inTok * 1.5 + outTok * 7.5) / 1_000_000;
     case 'gemini-4-neon':
       return (inTok * 3.0 + outTok * 15.0) / 1_000_000;
+    case 'opencode/deepseek-v4.1-flash':
+      // OpenCode Go list price (covered by the Go subscription's monthly usage).
+      return (inTok * 0.15 + outTok * 0.6) / 1_000_000;
+    case 'gemini-3.5-flash':
+      return (inTok * 1.5 + outTok * 9.0) / 1_000_000;
     case 'gemini-decision-1':
       return (inTok * 0.1) / 1_000_000;
     case 'gemini-nano-banana-2.1':

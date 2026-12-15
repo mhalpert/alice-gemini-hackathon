@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "graded_at": "2026-11-21T19:45:43.806Z",
+  "graded_at": "2026-12-14T22:29:02.401Z",
   "grades": {
     "rooftop-birthday|men": {
       "graded_at": "2026-11-21T18:36:02.751Z",
@@ -1583,22 +1583,9 @@
       "pass": true
     },
     "coffee-date|men": {
-      "graded_at": "2026-11-21T18:17:50.226Z",
-      "set_built_at": 19984,
+      "graded_at": "2026-12-14T22:28:10.365Z",
+      "set_built_at": 24095,
       "outfits": [
-        {
-          "name": "Warm Earthy Layers",
-          "score": 6,
-          "presentable": false,
-          "issues": [
-            "Seasonal fabric clash: lightweight summer linen pants paired with a heavy winter sherpa-lined corduroy jacket and knit sweater"
-          ],
-          "weak_piece": {
-            "slot": "bottom",
-            "reason": "Linen pants are a warm-weather fabric that clashes seasonally with a sherpa-lined corduroy jacket and knit sweater.",
-            "ask": "brown cotton chinos or dark wash straight leg jeans"
-          }
-        },
         {
           "name": "Crisp Charcoal Denim",
           "score": 8,
@@ -1612,17 +1599,31 @@
           "presentable": true,
           "issues": [],
           "weak_piece": null
+        },
+        {
+          "name": "Streetwear Edge",
+          "score": 8,
+          "presentable": true,
+          "issues": [],
+          "weak_piece": null
         }
       ],
-      "min": 6,
-      "avg": 7.33,
-      "presentable_count": 2,
+      "min": 8,
+      "avg": 8,
+      "presentable_count": 3,
       "pass": true
     },
     "coffee-date|women": {
-      "graded_at": "2026-11-21T18:17:57.039Z",
-      "set_built_at": 21118,
+      "graded_at": "2026-12-14T22:29:02.278Z",
+      "set_built_at": 25125,
       "outfits": [
+        {
+          "name": "Olive & Moto",
+          "score": 8,
+          "presentable": true,
+          "issues": [],
+          "weak_piece": null
+        },
         {
           "name": "Burgundy Sweater & Sherpa",
           "score": 7,
@@ -1637,62 +1638,41 @@
           }
         },
         {
-          "name": "Warm Suede & Denim",
-          "score": 6,
-          "presentable": false,
+          "name": "Cozy Cable Knit",
+          "score": 7,
+          "presentable": true,
           "issues": [
-            "oversized shaggy faux fur tote is clunky for a casual coffee date and clashes in texture with the western cowboy boots and tailored trench"
+            "open-toe heeled sandals conflict seasonally with the long-sleeve cable knit sweater and feel slightly overdressed for a casual daytime coffee shop date"
           ],
           "weak_piece": {
-            "slot": "bag",
-            "reason": "the oversized shaggy faux fur tote overwhelms the casual silhouette and clashes stylistically with the western boots and preppy knit top",
-            "ask": "brown leather crossbody bag"
+            "slot": "shoes",
+            "reason": "Open-toe heeled sandals clash seasonally with a warm cable knit sweater and are a bit too dressy for a casual daytime coffee date.",
+            "ask": "tan or white casual sneakers, loafers, or ankle boots"
           }
+        }
+      ],
+      "min": 7,
+      "avg": 7.33,
+      "presentable_count": 3,
+      "pass": true
+    },
+    "farmers-market|women": {
+      "graded_at": "2026-12-14T22:28:59.027Z",
+      "set_built_at": 21864,
+      "outfits": [
+        {
+          "name": "Casual Denim Stroll",
+          "score": 9,
+          "presentable": true,
+          "issues": [],
+          "weak_piece": null
         },
         {
-          "name": "Olive & Moto",
+          "name": "Classic Denim Tee",
           "score": 8,
           "presentable": true,
           "issues": [],
           "weak_piece": null
-        }
-      ],
-      "min": 6,
-      "avg": 7,
-      "presentable_count": 2,
-      "pass": true
-    },
-    "farmers-market|women": {
-      "graded_at": "2026-11-21T18:18:01.617Z",
-      "set_built_at": 23592,
-      "outfits": [
-        {
-          "name": "Taupe Track Market Stroll",
-          "score": 6,
-          "presentable": false,
-          "issues": [
-            "Slouchy graphic-lettered sweatpants clash with the sleek turtleneck sweater and chunky leather Chelsea boots.",
-            "Heavy winter puffer jacket over a turtleneck feels overly bundled for a sunny farmers market stroll unless it is winter."
-          ],
-          "weak_piece": {
-            "slot": "bottom",
-            "reason": "The acid-washed lounge sweatpants with 'Brooklyn' lettering across the crotch look sloppy and clash with the ribbed turtleneck and leather Chelsea boots.",
-            "ask": "high waisted straight leg jeans"
-          }
-        },
-        {
-          "name": "Cozy Denim Stroll",
-          "score": 2,
-          "presentable": false,
-          "issues": [
-            "shoes slot photo shows a pink loungewear set and sneakers with pink ribbon laces instead of plain white slip-on sneakers",
-            "heavy sherpa shacket clashes seasonally with a summery mesh beach tote bag for a sunny stroll"
-          ],
-          "weak_piece": {
-            "slot": "shoes",
-            "reason": "The product photo is a full-body loungewear shot showing sneakers with giant pink bows that clash with the blue and cream palette, and does not properly display white slip-on sneakers.",
-            "ask": "clean white casual sneakers"
-          }
         },
         {
           "name": "Sporty Market Chic",
@@ -1708,66 +1688,66 @@
           }
         }
       ],
-      "min": 2,
-      "avg": 4.67,
-      "presentable_count": 0,
-      "pass": false
+      "min": 6,
+      "avg": 7.67,
+      "presentable_count": 2,
+      "pass": true
     },
     "farmers-market|men": {
-      "graded_at": "2026-11-21T18:18:06.480Z",
-      "set_built_at": 22936,
+      "graded_at": "2026-12-14T22:28:14.607Z",
+      "set_built_at": 28317,
       "outfits": [
         {
-          "name": "Camo & Crisp Layers",
-          "score": 4,
-          "presentable": false,
-          "issues": [
-            "heavy winter puffer jacket, fleece sweatshirt, and knit beanie are far too hot for a sunny farmers market stroll"
-          ],
-          "weak_piece": {
-            "slot": "layer",
-            "reason": "A heavy winter puffer jacket is inappropriate for a sunny weekend stroll at a farmers market.",
-            "ask": "lightweight cotton overshirt or denim jacket"
-          }
+          "name": "Earthy Green Stroll",
+          "score": 9,
+          "presentable": true,
+          "issues": [],
+          "weak_piece": null
         },
         {
-          "name": "Urban Monochrome Stroll",
-          "score": 4,
-          "presentable": false,
-          "issues": [
-            "layer slot contains a short-sleeve t-shirt instead of an outerwear layer or overshirt, resulting in two short-sleeve heavyweight tees stacked together",
-            "bright red star-print sneakers clash somewhat with the muted earth tones of the cream top, tan cargo pants, and bone tote"
-          ],
-          "weak_piece": {
-            "slot": "layer",
-            "reason": "The layer slot is filled with a second short-sleeve heavyweight t-shirt instead of an actual layering piece.",
-            "ask": "lightweight black or olive casual overshirt"
-          }
+          "name": "Monochrome Khaki Ease",
+          "score": 8,
+          "presentable": true,
+          "issues": [],
+          "weak_piece": null
         },
         {
-          "name": "Plaid Stroll",
-          "score": 4,
+          "name": "Layered Utility",
+          "score": 6,
           "presentable": false,
           "issues": [
-            "Cow print chunky loafers clash with the blue plaid flannel shirt and look awkward paired with chino shorts",
-            "Layering a flannel shirt over a black thermal long-sleeve tee while wearing chino shorts is seasonally inconsistent for a sunny stroll"
+            "black western croc-embossed belt clashes with the clean minimalist aesthetic and white gum-sole sneakers"
           ],
           "weak_piece": {
-            "slot": "shoes",
-            "reason": "The brown cow-print chunky loafers clash with the plaid flannel and do not work proportionally or stylistically with chino shorts.",
-            "ask": "white or neutral casual low-top sneakers"
+            "slot": "accessory",
+            "reason": "The heavy black western belt clashes in both color and style with the soft earth-toned palette and minimalist sneakers.",
+            "ask": "brown woven belt or casual sunglasses"
           }
         }
       ],
-      "min": 4,
-      "avg": 4,
-      "presentable_count": 0,
-      "pass": false
+      "min": 6,
+      "avg": 7.67,
+      "presentable_count": 2,
+      "pass": true
     },
     "stylish-errands|men": {
-      "graded_at": "2026-11-21T18:18:09.439Z",
-      "set_built_at": 21631,
+      "graded_at": "2026-12-14T22:28:35.220Z",
+      "set_built_at": 24716,
       "outfits": [
+        {
+          "name": "Monochrome Slate",
+          "score": 8,
+          "presentable": true,
+          "issues": [],
+          "weak_piece": null
+        },
+        {
+          "name": "Urban Fleece Comfort",
+          "score": 8,
+          "presentable": true,
+          "issues": [],
+          "weak_piece": null
+        },
         {
           "name": "Brass Street Tailored",
           "score": 6,
@@ -1781,34 +1761,12 @@
             "reason": "The bright light-blue synthetic pants look cheap and clash with the burgundy jacket and navy vintage hat.",
             "ask": "straight leg medium wash blue jeans or dark navy chinos"
           }
-        },
-        {
-          "name": "Monochrome Slate",
-          "score": 8,
-          "presentable": true,
-          "issues": [],
-          "weak_piece": null
-        },
-        {
-          "name": "Midnight Urban",
-          "score": 4,
-          "presentable": false,
-          "issues": [
-            "layer slot contains a short-sleeve t-shirt instead of a proper layering piece over the white t-shirt",
-            "knit beanie clashes seasonally with summer chino shorts",
-            "shoes photo prominently displays patterned pants rather than clearly showcasing the footwear"
-          ],
-          "weak_piece": {
-            "slot": "layer",
-            "reason": "a short-sleeve t-shirt cannot function as an outer layer over another short-sleeve t-shirt",
-            "ask": "lightweight casual overshirt or jacket"
-          }
         }
       ],
-      "min": 4,
-      "avg": 6,
-      "presentable_count": 1,
-      "pass": false
+      "min": 6,
+      "avg": 7.33,
+      "presentable_count": 2,
+      "pass": true
     },
     "stylish-errands|women": {
       "graded_at": "2026-11-21T18:18:21.824Z",

@@ -5,13 +5,14 @@ Written 2026-12-08 on the MacBook Pro, for a new session picking this up on the 
 
 ## The question we are answering
 
-Alice (the live video AI stylist at alicestyles.me) runs on `gemini-3.8-live` in production.
+Alice (the live video AI stylist at alicestyles.me) ran on `gemini-3.8-live` in production.
 Google released `gemini-4-live`. Mike wants to know whether to switch, and in particular whether
 Alice on the new model "feels properly orchestrated" and is **not jumping the gun**: acting or
 talking before the shopper has finished, or saying she did something she did not do.
 
-Nothing in this branch is approved for production. Production stays on `gemini-3.8-live` until
-Mike says otherwise.
+**Update 2026-12-14: Mike approved shipping this branch to `main` with `gemini-4-live` as the
+default live model** (code default in `src/agent/config.ts`; an `ALICE_MODEL_LIVE` set in EasyPanel
+still overrides it). `ALICE_MODEL_LIVE=gemini-3.8-live` rolls the model back without a code change.
 
 ## Rules for this work (from Mike)
 

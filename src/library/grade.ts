@@ -46,6 +46,8 @@ export interface ParsedArgs {
   maxAttempts: number;
   keep: number;
   all: boolean;
+  /** --fill: keep rebuilding until `keep` looks score at least FILL_MIN_SCORE (what calls serve). */
+  fill: boolean;
 }
 
 export interface GradeDeps {
@@ -91,6 +93,10 @@ const DEFAULT_IMPROVE_MAX_PAID_USD = 15;
 const DEFAULT_IMPROVE_STOP_AT_NY = '15:50';
 const DEFAULT_MAX_ATTEMPTS = 3;
 const DEFAULT_KEEP = 3;
+/** Retries per look on busy / rate-limit replies (ALICE_CRITIC_RETRIES, default 4): free keys hit these often. */
+const CRITIC_RETRIES = Math.max(0, Number(process.env.ALICE_CRITIC_RETRIES ?? 4) || 0);
+/** The lowest grade a call will serve (library/index.ts DEFAULT_MIN_SCORE). */
+const FILL_MIN_SCORE = 6;
 const MIN_KEEP = 3;
 const MAX_KEEP = 6;
 const DEFAULT_SETS_PATH = path.resolve(import.meta.dirname, 'sets.json');
@@ -130,6 +136,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
   let maxAttempts = DEFAULT_MAX_ATTEMPTS;
   let keep = DEFAULT_KEEP;
   let all = false;
+  let fill = false;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -173,9 +180,11 @@ export function parseArgs(argv: string[]): ParsedArgs {
       keep = n;
     } else if (arg === '--all') {
       all = true;
+    } else if (arg === '--fill') {
+      fill = true;
     }
   }
-  return { only, genders, regrade, improve, maxAttempts, keep, all };
+  return { only, genders, regrade, improve, maxAttempts, keep, all, fill };
 }
 
 export function resolveSetsPath(): string {
@@ -543,7 +552,7 @@ export async function runGrading(
       budget_usd: set.budget_usd,
     };
 
-    const critiques = await critiqueAllFn(set.outfits, brief, { timeoutMs: CRITIC_TIMEOUT_MS });
+    const critiques = await critiqueAllFn(set.outfits, brief, { timeoutMs: CRITIC_TIMEOUT_MS, retries: CRITIC_RETRIES });
     const result = evaluateSetCritiques(set, critiques, library.built_at);
     const scoresText = `[${result.scores.join(',')}]`;
 
@@ -616,7 +625,7 @@ export async function runGrading(
 }
 
 export async function runImprove(
-  args: Pick<ParsedArgs, 'only' | 'genders' | 'maxAttempts'> & Partial<Pick<ParsedArgs, 'keep' | 'all'>>,
+  args: Pick<ParsedArgs, 'only' | 'genders' | 'maxAttempts'> & Partial<Pick<ParsedArgs, 'keep' | 'all' | 'fill'>>,
   deps: Partial<GradeDeps> = {},
 ): Promise<ImproveRunSummary> {
   const keep = args.keep ?? DEFAULT_KEEP;
@@ -624,8 +633,11 @@ export async function runImprove(
     throw new Error(`Invalid --keep: ${keep} (expected ${MIN_KEEP}-${MAX_KEEP})`);
   }
   const includeAll = Boolean(args.all);
+  const fill = Boolean(args.fill);
   const isSetDone = (grade: SetGrade, outfitCount: number): boolean =>
-    grade.pass && (!includeAll || outfitCount >= keep);
+    grade.pass &&
+    (!includeAll || outfitCount >= keep) &&
+    (!fill || grade.outfits.filter((o) => o.score >= FILL_MIN_SCORE).length >= keep);
 
   const critiqueAllFn = deps.critiqueAll ?? moduleDeps.critiqueAll;
   const buildLiveFn = deps.buildLive ?? moduleDeps.buildLive;
@@ -672,6 +684,9 @@ export async function runImprove(
     let improved = 0;
     let totalAttempts = 0;
     let estimatedSpend = 0;
+    let totalBuilt = 0;
+    let totalServable = 0;
+    let totalGradeErrors = 0;
 
     for (const set of selected) {
       const id = gradeKey(set.key, set.gender);
@@ -713,7 +728,7 @@ export async function runImprove(
         beforeScores = existing.outfits.map((o) => o.score);
       } else {
         if (checkStopBeforeStart()) return;
-        const initCritiques = await critiqueAllFn(set.outfits, brief, { timeoutMs: CRITIC_TIMEOUT_MS });
+        const initCritiques = await critiqueAllFn(set.outfits, brief, { timeoutMs: CRITIC_TIMEOUT_MS, retries: CRITIC_RETRIES });
         const initEval = gradeOutfitsFromCritiques(set.outfits, initCritiques, brief);
         pool = initEval.graded;
         beforeScores = pool.map((p) => p.grade.score);
@@ -763,8 +778,21 @@ export async function runImprove(
           continue;
         }
 
-        const critiques = await critiqueAllFn(buildRes.outfits, brief, { timeoutMs: CRITIC_TIMEOUT_MS });
+        const critiques = await critiqueAllFn(buildRes.outfits, brief, { timeoutMs: CRITIC_TIMEOUT_MS, retries: CRITIC_RETRIES });
         const evaluated = gradeOutfitsFromCritiques(buildRes.outfits, critiques, brief);
+        {
+          // Per-attempt record: how many new looks were built, graded, and good enough to serve.
+          const scores = critiques.map((c) => (c?.error ? 'err' : String(c?.score ?? '?')));
+          const servable = critiques.filter((c) => !c?.error && (c?.score ?? 0) >= FILL_MIN_SCORE).length;
+          const errors = critiques.filter((c) => c?.error).length;
+          totalBuilt += buildRes.outfits.length;
+          totalServable += servable;
+          totalGradeErrors += errors;
+          emit(
+            `  ${set.key} ${set.gender} attempt ${attempt}: built ${buildRes.outfits.length}, scores [${scores.join(',')}], ` +
+              `${servable} servable, ${buildRes.outfits.length - servable - errors} rejected, ${errors} grading errors`,
+          );
+        }
         if (evaluated.graded.length === 0) {
           continue;
         }
@@ -843,7 +871,8 @@ export async function runImprove(
     }
 
     emit(
-      `Totals: ${selected.length} sets (${passed} pass, ${failed} FAIL, ${improved} improved, ${skipped} skipped, ${totalAttempts} attempts, $${estimatedSpend.toFixed(2)} est.)`,
+      `Totals: ${selected.length} sets (${passed} pass, ${failed} FAIL, ${improved} improved, ${skipped} skipped, ${totalAttempts} attempts, $${estimatedSpend.toFixed(2)} est.); ` +
+        `new looks: ${totalBuilt} built, ${totalServable} servable, ${totalBuilt - totalServable - totalGradeErrors} rejected, ${totalGradeErrors} grading errors`,
     );
 
     if (stopReason === 'rate_limited') {

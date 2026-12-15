@@ -204,7 +204,7 @@ export function resolveTavusConfig(
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AgentConfig {
   const agentName = env.ALICE_AGENT_NAME?.trim() || 'alice';
-  const modelLive = env.ALICE_MODEL_LIVE?.trim() || 'gemini-3.8-live';
+  const modelLive = env.ALICE_MODEL_LIVE?.trim() || 'gemini-4-live';
   const geminiVoice = env.GEMINI_VOICE?.trim() || 'Aoede';
   const tavusApiKey = env.TAVUS_API_KEY?.trim() || undefined;
   const tavusFaceId = env.TAVUS_FACE_ID?.trim() || undefined;
