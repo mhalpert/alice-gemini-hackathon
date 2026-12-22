@@ -1,0 +1,16 @@
+{
+  // Type check only (npm run typecheck). Node runs the .ts files directly by stripping types,
+  // so nothing is ever built, and syntax that needs compiling (enum, parameter properties) is an error.
+  "compilerOptions": {
+    "target": "esnext",
+    "module": "nodenext",
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "types": ["node"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true
+  },
+  "include": ["server.ts", "src/**/*.ts", "scripts/**/*.ts", "eval/**/*.ts"]
+}

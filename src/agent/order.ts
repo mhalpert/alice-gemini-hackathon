@@ -650,8 +650,8 @@ export interface OrderToolsOptions {
 }
 
 export interface OrderToolMap {
-  review_order?: llm.FunctionTool<any, any, any>;
-  place_order?: llm.FunctionTool<any, any, any>;
+  review_order?: llm.AnonFunctionTool<any, any, any>;
+  place_order?: llm.AnonFunctionTool<any, any, any>;
 }
 
 export interface OrderController {

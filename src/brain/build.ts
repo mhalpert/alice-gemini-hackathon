@@ -428,7 +428,7 @@ export async function buildLive(brief: Brief, opts: LiveBuildOptions = {}): Prom
       gate: { fits: +c.gate.fits.toFixed(2), cohesion: +c.gate.cohesion.toFixed(2), pass: c.gate.pass, gate_ms: c.gate.ms, error: c.gate.error },
       slots: outfit.pieces.map((p) => `${p.slot}: ${p.item.title} $${p.item.price}`), build_ms: ms(),
     });
-    try { opts.onOutfit?.(structuredClone(outfit), outfit.number - 1); } catch (err) { problems.push(`onOutfit threw: ${(err as Error).message}`); }
+    try { opts.onOutfit?.(structuredClone(outfit), outfit.number! - 1); } catch (err) { problems.push(`onOutfit threw: ${(err as Error).message}`); }
     if (process.env.ALICE_CRITIC !== 'off') {
       void critiqueOutfit(structuredClone(outfit), brief, { room }).then((c) => { try { opts.onCritique?.(outfit.number!, c); } catch {} });
     }

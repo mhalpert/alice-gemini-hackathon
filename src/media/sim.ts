@@ -3,7 +3,7 @@
 // model. Whether a request is simulated is decided per call (simflags.ts).
 import fs from 'node:fs';
 import path from 'node:path';
-import sharp from 'sharp';
+import sharp, { type OverlayOptions } from 'sharp';
 import type { Outfit } from '../types.ts';
 import { buildContactSheet } from './inspect.ts';
 import {
@@ -78,7 +78,7 @@ export async function simulateTryOn(
   const sheet = await buildContactSheet(pieceBufs.filter((b): b is Buffer => Boolean(b)));
   const sheetTile = await sharp(sheet).resize(W, Math.round(H * 0.42), { fit: 'contain', background: '#f3eee7' }).toBuffer();
 
-  const layers: sharp.OverlayOptions[] = [];
+  const layers: OverlayOptions[] = [];
   if (personJpeg && personJpeg.byteLength > 0) {
     const person = await sharp(Buffer.from(personJpeg))
       .rotate()

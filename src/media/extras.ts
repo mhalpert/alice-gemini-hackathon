@@ -262,7 +262,7 @@ export async function renderTryOnVideo(
     const stepOutputs = Array.isArray(inter.steps)
       ? inter.steps.flatMap((s) =>
           Array.isArray((s as { outputs?: unknown[] }).outputs)
-            ? ((s as { outputs: VideoOutputBlock[] }).outputs)
+            ? ((s as unknown as { outputs: VideoOutputBlock[] }).outputs)
             : [],
         )
       : [];

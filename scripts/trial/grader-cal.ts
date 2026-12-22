@@ -2,6 +2,7 @@
 // usage: node --env-file=.env.local --env-file=.env.free scripts/trial/grader-cal.ts model1,model2 key|gender,...
 import fs from 'node:fs';
 import { critiqueAll } from '../../src/brain/critic.ts';
+import type { Gender } from '../../src/types.ts';
 const [models, keys] = [process.argv[2].split(','), process.argv[3].split(',')];
 const sets = JSON.parse(fs.readFileSync('src/library/sets.json', 'utf8')).sets;
 const grades = JSON.parse(fs.readFileSync('src/library/grades.json', 'utf8')).grades;
@@ -13,7 +14,7 @@ for (const model of models) {
   const rows: string[] = [];
   const t0 = Date.now();
   for (const k of keys) {
-    const [key, gender] = k.split('|');
+    const [key, gender] = k.split('|') as [string, Gender];
     const set = sets.find((s: { key: string; gender: string }) => s.key === key && s.gender === gender);
     const ref = grades[k].outfits as Array<{ name: string; score: number }>;
     const crits = await critiqueAll(set.outfits, { gender, occasion: set.occasion, budget_usd: set.budget_usd }, { timeoutMs: 60000, retries: 5 });

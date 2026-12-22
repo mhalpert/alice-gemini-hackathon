@@ -90,7 +90,7 @@ let t = 0;
 for (const line of LINES) {
   segs.push(Buffer.alloc(Math.round(line.gap * RATE) * 2));
   t += line.gap;
-  let pcm = Buffer.alloc(0);
+  let pcm: Buffer = Buffer.alloc(0);
   if (process.env.SCENARIO_VOICE === 'mac') pcm = macVoice(line.text);
   for (let attempt = 0; attempt < 4 && pcm.length === 0; attempt++) {
     try {

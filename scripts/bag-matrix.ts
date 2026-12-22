@@ -270,7 +270,7 @@ async function runSpokenJeansCheck(): Promise<void> {
     const ok = Boolean(cart && cart.cart_id && line && line.size === '34');
     if (!ok) allOk = false;
     console.log(
-      `asked=${JSON.stringify(asked).padEnd(14)} | ok=${String(ok).padEnd(5)} | size=${String(line?.size ?? null).padEnd(4)} | converted=${String(Boolean(line?.size_converted)).padEnd(5)} | variant=${line?.variant_id ?? 'null'} | cart_id=${cart?.cart_id ?? 'null'} | total=$${cart?.total_usd?.toFixed(2) ?? '0.00'} | url=${cart?.continue_url ?? 'null'}`,
+      `asked=${JSON.stringify(asked).padEnd(14)} | ok=${String(ok).padEnd(5)} | size=${String(line?.size ?? null).padEnd(4)} | converted=${String(Boolean((line as { size_converted?: boolean } | undefined)?.size_converted)).padEnd(5)} | variant=${line?.variant_id ?? 'null'} | cart_id=${cart?.cart_id ?? 'null'} | total=$${cart?.total_usd?.toFixed(2) ?? '0.00'} | url=${cart?.continue_url ?? 'null'}`,
     );
     if (!ok) {
       console.log('  not_added:', JSON.stringify(cart?.not_added ?? bag.carts));

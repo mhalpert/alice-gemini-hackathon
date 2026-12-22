@@ -10,6 +10,8 @@
   "scripts": {
     "postinstall": "node scripts/vendor.mjs",
     "test": "node --test tests/",
+    "typecheck": "tsc",
+    "check": "npm run typecheck && npm test",
     "start": "node server.ts",
     "serve": "node --watch server.ts",
     "dev": "python3 -m http.server 5173 --directory public",
@@ -45,6 +47,8 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "playwright": "1.65.1"
+    "@types/node": "26.6.6",
+    "playwright": "1.65.1",
+    "typescript": "7.0.2"
   }
 }

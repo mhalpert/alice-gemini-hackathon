@@ -175,6 +175,7 @@ async function buildOutfitBoard(
       logEvent('media_board', { outfit: outfitTag, ok: false, ms: Date.now() - t0 });
       return null;
     } finally {
+      // @ts-expect-error promise is assigned by now: this runs only after an await
       if (boardInFlight.get(key) === promise) {
         boardInFlight.delete(key);
       }

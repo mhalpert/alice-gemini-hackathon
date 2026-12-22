@@ -1257,6 +1257,7 @@ export function createAliceHandler(opts: AliceServerOptions = {}): RequestListen
         logLookupFailure(err instanceof Error ? err.message.slice(0, 120) : 'error');
         return null;
       } finally {
+        // @ts-expect-error run is assigned by now: this runs only after an await
         if (inFlightLiveLookup === run) {
           inFlightLiveLookup = null;
         }

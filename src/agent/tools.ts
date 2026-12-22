@@ -1746,7 +1746,7 @@ export function createAgentTools(options: ToolRuntimeOptions) {
       const extraSetting =
         explicitSetting?.trim() ||
         (typeof (r as { setting?: unknown }).setting === 'string'
-          ? (r as { setting: string }).setting.trim()
+          ? (r as unknown as { setting: string }).setting.trim()
           : '') ||
         extrasSettingByVersion.get(key) ||
         fallbackSetting;

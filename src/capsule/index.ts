@@ -826,7 +826,7 @@ async function downloadPipelineOutput(
         environment: environmentId,
         path: remotePath,
       });
-      const text = Buffer.from(bytes).toString('utf8');
+      const text = Buffer.from(bytes as Uint8Array).toString('utf8');
       return JSON.parse(text) as RawPipelineOutput;
     } catch {
       // try next path

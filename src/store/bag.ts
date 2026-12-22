@@ -614,7 +614,7 @@ export function createBag(deps?: Partial<BagStoreDeps>): {
                 (a, b) =>
                   (g.verifiedAt.get(b.variant_id) ?? 0) - (g.verifiedAt.get(a.variant_id) ?? 0),
               );
-              let bestCart: { res: StoreCartResponse; lines: BagLineAdded[] } | null = null;
+              let bestCart = null as { res: StoreCartResponse; lines: BagLineAdded[] } | null;
 
               const recordBest = (res: StoreCartResponse, lines: BagLineAdded[]): void => {
                 if (!bestCart || lines.length > bestCart.lines.length) {

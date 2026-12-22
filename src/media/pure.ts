@@ -1518,6 +1518,7 @@ export function createScenePrewarmCache(opts?: {
       } catch {
         return null;
       } finally {
+        // @ts-expect-error p is assigned by now: this runs only after an await
         if (inFlight.get(key) === p) {
           inFlight.delete(key);
         }

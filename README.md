@@ -41,7 +41,7 @@ In a call Alice can also walk through a look one piece at a time, pointing at a 
 | Gemini 4 Argon | The critic. Looks at the finished outfit's product photos, scores it against dress-code rules and names the weakest piece. Also grades the ready-made looks and judges the eval. | `src/brain/critic.ts`, `src/library/grade.ts` |
 | Gemini 4 Neon | The try-on inspector. Before a try-on is shown, it checks that the image is the same person wearing every listed piece, and sends it back for a redo if not. | `src/media/inspect.ts` |
 | Decisions API (`gemini-decision-1`) | Yes or no questions answered with a probability. For an outfit: does it fit the occasion, and does it hang together. For a try-on: is it the same person, and are the colours right. | `src/brain/gate.ts`, `src/media/inspect.ts` |
-| Gemini 3.8 Live | The call itself: listens, watches camera frames, speaks, and calls the tools that drive the page. | `src/agent/` |
+| Gemini 4 Live | The call itself: listens, watches camera frames, speaks, and calls the tools that drive the page. | `src/agent/` |
 | Gemini Nano Banana 2.1 | Draws the try-on image and the on-location still. | `src/media/tryon-render.ts`, `src/media/extras.ts` |
 | Gemini Omni 1.2 Flash | Makes the short video of the picked look. | `src/media/extras.ts` |
 | Gemini 3.5 Flash Lite | Backup planner when Hydrogen is slow, rewriting a look's lines after a swap, and choosing the cleanest product photo. | `src/brain/plan.ts`, `src/brain/swap.ts`, `src/media/shots.ts` |

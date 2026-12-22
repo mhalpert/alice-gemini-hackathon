@@ -40,7 +40,7 @@ export interface AvatarSessionLike {
 
 export interface SessionAudioOutputLike {
   output: {
-    audio: ({ clearBuffer?: () => void } & Record<string, unknown>) | null;
+    audio: ({ clearBuffer?: () => void } & object) | null;
   };
 }
 

@@ -8,7 +8,7 @@ Alice is a live video AI stylist. She builds outfits from real Shopify stores, s
 flowchart TB
   S["Shopper<br/>web page + camera + mic"]
   LK["LiveKit call<br/>real-time voice, video, page actions"]
-  A["Alice agent<br/>Gemini 3.8 Live: voice, vision, tool calls<br/>+ Tavus video face"]
+  A["Alice agent<br/>Gemini 4 Live: voice, vision, tool calls<br/>+ Tavus video face"]
   subgraph BR["Stylist brain"]
     L["Ready-made library<br/>201 occasions + premium tier<br/>about 1 s"]
     P["Live build, about 20 s<br/>Plan + pick: Gemini 4 Hydrogen"]
@@ -79,7 +79,7 @@ sequenceDiagram
 
 | Model | Job in Alice |
 | --- | --- |
-| Gemini 3.8 Live | The whole conversation: voice in and out, reads the camera, calls the tools |
+| Gemini 4 Live | The whole conversation: voice in and out, reads the camera, calls the tools |
 | Gemini 4 Hydrogen | The stylist: plans 4 outfit ideas and picks every real product |
 | Gemini 4 Argon | The critic: scores every look 1-10 from product photos and names the weak piece; grades the ready-made library; judges the eval |
 | Gemini 4 Neon | Try-on inspector: says what is wrong with a failed try-on so it can be re-rendered (also wrote the code through Antigravity) |

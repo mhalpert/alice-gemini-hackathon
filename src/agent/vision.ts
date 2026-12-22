@@ -596,7 +596,7 @@ export interface VisionRoomLike {
  * non-camera tracks are ignored).
  */
 export function isCameraVideoTrackPublication(
-  pub: Pick<TrackPublication, 'kind' | 'source'> | undefined,
+  pub: Partial<Pick<TrackPublication, 'kind' | 'source'>> | undefined,
 ): boolean {
   if (!pub) return false;
   return pub.kind === TrackKind.KIND_VIDEO && pub.source === TrackSource.SOURCE_CAMERA;
