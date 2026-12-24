@@ -3239,7 +3239,7 @@ export function createAgentTools(options: ToolRuntimeOptions) {
     add_to_bag: llm.tool({
       description: orderController.purchaseReady
         ? 'Add a look (defaults to the picked look) to the shopping bag straight away as soon as the shopper gives sizes and asks to bag, passing every known size. Never hold back the whole bag over one unavailable or missing size—baggable pieces go in and unavailable or unknown-size pieces are reported as not added. After the one short sizes clause, STOP and say nothing else until the tool result arrives; never state what is in the bag, never state a total, and never read out anything that looks like a tool call or tool output before the result. What is in the bag and the total come only from the result text. When the shopper gives a missing size after PARTLY DONE or NOT DONE, call add_to_bag again immediately with all known sizes, no question first.'
-        : 'Add a look (defaults to the picked look) to the shopping bag straight away as soon as the shopper gives sizes and asks to bag, passing every known size. Never hold back the whole bag over one unavailable or missing size—baggable pieces go in and unavailable or unknown-size pieces are reported as not added. After the one short sizes clause, STOP and say nothing else until the tool result arrives; never state what is in the bag, never state a total, and never read out anything that looks like a tool call or tool output before the result. What is in the bag and the total come only from the result text. When the shopper gives a missing size after PARTLY DONE or NOT DONE, call add_to_bag again immediately with all known sizes, no question first. Carts only, never checkout or payment.',
+        : 'Add a look (defaults to the picked look) to the shopping bag straight away as soon as the shopper gives sizes and asks to bag, passing every known size. Never hold back the whole bag over one unavailable or missing size—baggable pieces go in and unavailable or unknown-size pieces are reported as not added. After the one short sizes clause, STOP and say nothing else until the tool result arrives; never state what is in the bag, never state a total, and never read out anything that looks like a tool call or tool output before the result. What is in the bag and the total come only from the result text. When the shopper gives a missing size after PARTLY DONE or NOT DONE, call add_to_bag again immediately with all known sizes, no question first.',
       parameters: z.object({
         outfit: outfitNumberSchema.optional(),
         sizes: z
@@ -3767,7 +3767,7 @@ export function createAgentTools(options: ToolRuntimeOptions) {
           );
         } else {
           lines.push(
-            'State plainly in your fast New York voice what is in the bag, the total, and that the checkout links are on the page—zero corporate fluff. Never say the bag is processing and never pitch a different look.',
+            'State plainly in your fast New York voice what is in the bag, the total, then offer in a few words to open the checkout for them—zero corporate fluff. Never say the bag is processing and never pitch a different look.',
           );
         }
 
@@ -3778,6 +3778,40 @@ export function createAgentTools(options: ToolRuntimeOptions) {
           pendingBagReservations.delete(reservationId);
         }
       }),
+    }),
+
+    open_checkout: llm.tool({
+      description:
+        "Open a store's real checkout window on the shopper's screen, while the call goes on. Call it as soon as the shopper wants to check out, pay, or buy what is in the bag. They review and pay in that window themselves. One store at a time: leave store out to open the next one. Never say the window is open before the result says so.",
+      parameters: z.object({
+        store: z.string().optional().describe('Store name from the bag, only when the shopper names one'),
+      }),
+      execute: wrapper.wrap('open_checkout', async ({ store }) => {
+        const wanted = store?.trim();
+        const reply = await page.send('openCheckout', wanted ? { store: wanted } : {});
+        const name = reply.store ?? wanted ?? 'store';
+        const left = reply.stores_left ?? [];
+        const next =
+          left.length > 0
+            ? ` Still to check out after this one: ${left.join(', ')}. Once they finish here, call open_checkout again.`
+            : '';
+        if (reply.ok) {
+          return `OPENED: the ${name} checkout window is on their screen. Say so in one short line and that they review and pay there while you stay on the call. Never say the order is placed until they tell you.${next}`;
+        }
+        switch (reply.error) {
+          case 'needs_tap':
+            return `NEEDS ONE TAP: the browser held back the ${name} window, so it is not open. Its button is highlighted in the bag. Ask them to tap it once; the checkout opens and you stay on the call.${next}`;
+          case 'empty_bag':
+            return 'NOT DONE: there is nothing in the bag to check out yet. Offer to bag a look first.';
+          case 'unknown_store':
+            return `NOT DONE: ${name} has nothing to check out in the bag. Call open_checkout without a store to open the next one.`;
+          case 'already_ordered':
+            return 'NOT DONE: that order is already placed. Do not open it again.';
+          default:
+            return 'NOT CONFIRMED: the page did not say the checkout window opened. Ask them to press the checkout button in the bag.';
+        }
+        // Not deduped: "open the next one" repeats the same call, and an open window is only refocused
+      }, { dedupe: false }),
     }),
 
     remove_from_bag: llm.tool({

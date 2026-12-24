@@ -54,7 +54,7 @@ export function createCheckoutPopups({ load = loadKit, createElement = createKit
       }
     );
 
-  function open(url, { onComplete, onUnavailable } = {}) {
+  function open(url, { onComplete, onUnavailable, unprompted = false } = {}) {
     if (!ready || blocked || typeof url !== 'string' || !url.startsWith('https://')) return false;
 
     let entry = windows.get(url);
@@ -76,8 +76,10 @@ export function createCheckoutPopups({ load = loadKit, createElement = createKit
         current.isOpen = false;
       });
       node.addEventListener('blocked', () => {
-        blocked = true;
         current.isOpen = false;
+        // Without a click behind it, a block says nothing about whether a click would work
+        if (current.unprompted) return;
+        blocked = true;
         current.handlers.onUnavailable?.();
       });
       node.addEventListener('error', (event) => {
@@ -89,9 +91,17 @@ export function createCheckoutPopups({ load = loadKit, createElement = createKit
     }
     entry.handlers = { onComplete, onUnavailable };
     entry.isOpen = true;
+    entry.unprompted = unprompted;
     entry.node.open();
+    entry.unprompted = false;
     return true;
   }
 
-  return { open, loaded };
+  // For when Alice opens the checkout and no click is behind it. True only when the window is
+  // really open: browsers hold it back unless the shopper allows pop-ups for this site.
+  function openUnprompted(url, handlers = {}) {
+    return open(url, { ...handlers, unprompted: true }) && windows.get(url).isOpen;
+  }
+
+  return { open, openUnprompted, loaded };
 }

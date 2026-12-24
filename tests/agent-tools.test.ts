@@ -264,7 +264,7 @@ async function flushMicrotasks(): Promise<void> {
   }
 }
 
-test('createAgentTools builds 13 anonymous tools accepted by LiveKit ToolContext', () => {
+test('createAgentTools builds 14 anonymous tools accepted by LiveKit ToolContext', () => {
   const tools = createAgentTools({ room: 'test-room', log: () => {} });
   const expectedNames = [
     'remember',
@@ -275,6 +275,7 @@ test('createAgentTools builds 13 anonymous tools accepted by LiveKit ToolContext
     'show_on_me',
     'swap_piece',
     'add_to_bag',
+    'open_checkout',
     'remove_from_bag',
     'show_product',
     'hide_product',
@@ -4398,4 +4399,36 @@ test('render on pick: no try-on until a look is picked, then only that one, once
   await express.tools.build_outfits.execute({ occasion: 'dinner', budget_usd: 200 }, fakeToolOpts('b2'));
   await flushMicrotasks();
   assert.ok(rendered.length >= 2);
+});
+
+test('open_checkout opens the window on the page and reports only what the page confirms', async () => {
+  const sent: unknown[] = [];
+  let reply: Record<string, unknown> = { ok: true, store: 'Kith', stores_left: ['Everlane'] };
+  const page = {
+    async send(action: string, payload: unknown) {
+      sent.push([action, payload]);
+      return reply;
+    },
+  };
+  const tools = createAgentTools({ room: 'r-checkout', log: () => {}, page: page as never });
+
+  const opened = await tools.open_checkout.execute({}, fakeToolOpts('oc1'));
+  assert.match(opened, /^OPENED: the Kith/);
+  assert.match(opened, /Still to check out after this one: Everlane/);
+  assert.deepEqual(sent.at(-1), ['openCheckout', {}]);
+
+  // The same call again is a new request: the next store, or a retry after allowing pop-ups
+  reply = { ok: false, error: 'needs_tap', store: 'Everlane', stores_left: [] };
+  const tap = await tools.open_checkout.execute({}, fakeToolOpts('oc2'));
+  assert.match(tap, /^NEEDS ONE TAP/);
+  assert.match(tap, /not open/);
+
+  await tools.open_checkout.execute({ store: ' Kith ' }, fakeToolOpts('oc3'));
+  assert.deepEqual(sent.at(-1), ['openCheckout', { store: 'Kith' }]);
+
+  for (const error of ['empty_bag', 'unknown_store', 'already_ordered', 'response timeout']) {
+    reply = { ok: false, error };
+    const text = await tools.open_checkout.execute({}, fakeToolOpts(`oc-${error}`));
+    assert.match(text, /^NOT (DONE|CONFIRMED)/);
+  }
 });

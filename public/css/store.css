@@ -2776,6 +2776,11 @@ body.call-live .bag-fallback-talk-btn {
   text-align: center;
 }
 
+.bag-checkout-btn.is-waiting {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
 .bag-checkout-row {
   display: flex;
   align-items: center;

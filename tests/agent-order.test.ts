@@ -480,17 +480,17 @@ test('review_order and place_order are NOT registered when switch is off or stor
   );
 });
 
-test('buildSystemPrompt keeps Carts only wording when off and encodes full purchase contract when on', () => {
+test('buildSystemPrompt opens store checkouts when purchases are off and encodes full purchase contract when on', () => {
   const defaultPrompt = buildSystemPrompt();
   assert.equal(defaultPrompt, ALICE_SYSTEM_PROMPT);
   assert.equal(buildSystemPrompt({ purchaseEnabled: false }), ALICE_SYSTEM_PROMPT);
-  assert.match(defaultPrompt, /Carts only—never check out, take payment/i);
+  assert.match(defaultPrompt, /call open_checkout, never refuse/i);
   assert.doesNotMatch(defaultPrompt, /\breview_order\b/);
   assert.doesNotMatch(defaultPrompt, /\bplace_order\b/);
   assert.doesNotMatch(defaultPrompt, /Payment may still be processing/);
 
   const purchasePrompt = buildSystemPrompt({ purchaseEnabled: true });
-  assert.doesNotMatch(purchasePrompt, /Carts only/i);
+  assert.doesNotMatch(purchasePrompt, /Checkout: call open_checkout/i);
   assert.match(purchasePrompt, /offer once to place the order with their Shop Pay or hand over the store links/i);
   assert.match(purchasePrompt, /\breview_order\b/);
   assert.match(purchasePrompt, /from the review result \(not earlier bag numbers\)/i);

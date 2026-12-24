@@ -129,3 +129,23 @@ test("the kit trusts exactly the sites of the stores we sell, where their checko
   const expected = STORES.flatMap(({ site }) => [`https://${site}`, `https://*.${site}`]);
   assert.deepEqual([...STORE_ORIGINS].sort(), expected.sort());
 });
+
+test('a window Alice opens without a click reports a block, and a click afterwards still works', async () => {
+  const { popups, nodes } = await setup();
+  let unavailable = 0;
+  popups.open(NOVA);
+  nodes[0].emit('close');
+  nodes[0].open = function () {
+    this.opens += 1;
+    this.emit('blocked', { code: 'popup_blocked' });
+  };
+  assert.equal(popups.openUnprompted(NOVA, { onUnavailable: () => (unavailable += 1) }), false);
+  assert.equal(unavailable, 0);
+
+  nodes[0].open = FakeKit.prototype.open;
+  assert.equal(popups.open(NOVA), true);
+  assert.equal(popups.openUnprompted(KITH), true);
+  assert.equal(popups.openUnprompted(KITH), true);
+  assert.equal(nodes[1].opens, 1);
+  assert.equal(nodes[1].focuses, 1);
+});

@@ -633,7 +633,8 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
     bagData: null,
     bagOpen: false,
     bagOpenedStores: new Set(),
-    completedCheckouts: new Map(), // store name (lower case) -> { url, order } for orders the store confirmed
+    completedCheckouts: new Map(), // checkout link -> { store, order } for orders the store confirmed
+    checkoutPrompt: null, // checkout link Alice could not open without a tap
     orderedVariants: new Set(), // variant ids in those orders, so the combined checkout never buys them twice
     combinedNote: '', // what the last combined checkout left for the shopper to know
     combinedOff: false, // an order went through that we couldn't match, so only store links are safe
@@ -677,9 +678,8 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
   }
 
   function recordOrder({ storeName, url, order, variantIds }) {
-    const key = storeName.toLowerCase();
-    if (state.completedCheckouts.get(key)?.url === url) return;
-    state.completedCheckouts.set(key, { url, order });
+    if (state.completedCheckouts.has(url)) return;
+    state.completedCheckouts.set(url, { store: storeName.toLowerCase(), order });
     for (const id of variantIds) state.orderedVariants.add(id);
     refreshBag();
     if (isCallLive()) {
@@ -747,10 +747,62 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
     return { active: true, nodes: [button, noteEl] };
   }
 
+  // Each store section of the bag with its own checkout link. Two looks can hold carts at the same
+  // store: their links come in the same order as their sections.
+  function bagCheckouts({ stores, links }) {
+    const nameOf = (entry) => (typeof entry?.store === 'string' && entry.store.trim() ? entry.store.trim() : 'Store');
+    const seen = new Map();
+    return stores.map((storeObj) => {
+      const storeName = nameOf(storeObj);
+      const same = (entry) => nameOf(entry).toLowerCase() === storeName.toLowerCase();
+      const urls = links.filter(same).map((link) => safeExternalUrl(link.url)).filter(Boolean);
+      const nth = seen.get(storeName.toLowerCase()) ?? 0;
+      seen.set(storeName.toLowerCase(), nth + 1);
+      const paired = urls.length === stores.filter(same).length;
+      return { storeObj, storeName, checkoutUrl: (paired ? urls[nth] : urls[urls.length - 1]) || null };
+    });
+  }
+
+  function bagVariantIds(storeObj) {
+    const added = Array.isArray(storeObj.added) ? storeObj.added : [];
+    return added.map((line) => line?.variant_id).filter(Boolean);
+  }
+
+  // Alice opens a store's checkout during the call. The reply says what really happened.
+  function openCheckoutForAlice(payload) {
+    if (state.drawerMode !== 'bag' || !state.bagData) return { ok: false, error: 'empty_bag' };
+    const all = bagCheckouts(state.bagData).filter((entry) => entry.checkoutUrl);
+    if (all.length === 0) return { ok: false, error: 'empty_bag' };
+    const wanted = typeof payload?.store === 'string' ? payload.store.trim().toLowerCase() : '';
+    const named = wanted ? all.filter((entry) => entry.storeName.toLowerCase() === wanted) : all;
+    if (named.length === 0) return { ok: false, error: 'unknown_store' };
+    const isLeft = (entry) => !state.completedCheckouts.has(entry.checkoutUrl);
+    const next = named.find(isLeft);
+    if (!next) return { ok: false, error: 'already_ordered' };
+
+    const { storeObj, storeName, checkoutUrl } = next;
+    const opened = checkoutPopups.openUnprompted(checkoutUrl, {
+      onComplete: ({ order }) =>
+        recordOrder({ storeName, url: checkoutUrl, order, variantIds: bagVariantIds(storeObj) }),
+    });
+    state.checkoutPrompt = opened ? null : checkoutUrl;
+    renderBagDrawer(state.bagData);
+    openBagDrawer();
+    if (!opened) {
+      const button = bagBodyEl.querySelector('.bag-checkout-btn.is-waiting');
+      button?.scrollIntoView({ block: 'center' });
+      button?.focus({ preventScroll: true });
+    }
+    const stores_left = all.filter((entry) => entry !== next && isLeft(entry)).map((entry) => entry.storeName);
+    return { ok: opened, store: storeName, stores_left, ...(opened ? {} : { error: 'needs_tap' }) };
+  }
+
   // Opens the store's checkout in a popup; when that is not possible the link itself opens a tab
   function handleCheckoutClick(event, checkoutUrl, storeName, noteEl, variantIds) {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     noteEl.hidden = true;
+    event.currentTarget.classList.remove('is-waiting');
+    state.checkoutPrompt = null;
     const opened = checkoutPopups.open(checkoutUrl, {
       onComplete: ({ order }) => recordOrder({ storeName, url: checkoutUrl, order, variantIds }),
       onUnavailable: () => {
@@ -6159,29 +6211,10 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
     // With one button for the whole bag, the stores' own buttons step back
     const storeBtnClass = `${combined.active ? 'btn-secondary' : 'btn-primary'} bag-checkout-btn`;
 
-    const linkByStore = new Map();
-    for (const link of links) {
-      if (link && typeof link.store === 'string' && typeof link.url === 'string') {
-        const safeHref = safeExternalUrl(link.url);
-        if (safeHref) {
-          linkByStore.set(link.store, safeHref);
-          linkByStore.set(link.store.trim().toLowerCase(), safeHref);
-        }
-      }
-    }
-
     if (stores.length === 0) {
       bagBodyEl.replaceChildren(el('p', { className: 'bag-empty' }, 'Nothing in your bag yet.'));
     } else {
-      const resolvedStores = stores.map((storeObj) => {
-        const storeName =
-          typeof storeObj.store === 'string' && storeObj.store.trim()
-            ? storeObj.store.trim()
-            : 'Store';
-        const checkoutUrl =
-          linkByStore.get(storeName) || linkByStore.get(storeName.toLowerCase()) || null;
-        return { storeObj, storeName, checkoutUrl };
-      });
+      const resolvedStores = bagCheckouts({ stores, links });
 
       const checkoutLinkCount = resolvedStores.filter((entry) => Boolean(entry.checkoutUrl)).length;
       let linkIndex = 0;
@@ -6263,8 +6296,13 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
             )
           : null;
 
-        const variantIds = addedLines.map((line) => line.variant_id).filter(Boolean);
-        const completed = state.completedCheckouts.get(storeName.toLowerCase());
+        const variantIds = bagVariantIds(storeObj);
+        const completed = state.completedCheckouts.get(checkoutUrl);
+        const orderedHere = [...state.completedCheckouts.values()].some(
+          (done) => done.store === storeName.toLowerCase()
+        );
+        const isWaiting = Boolean(checkoutUrl) && state.checkoutPrompt === checkoutUrl;
+        const btnClass = isWaiting ? `${storeBtnClass} is-waiting` : storeBtnClass;
         const checkoutNoteEl = el('p', {
           className: 'bag-fallback-note',
           role: 'status',
@@ -6273,7 +6311,7 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
         });
 
         let checkoutBtn = null;
-        if (completed && completed.url === checkoutUrl) {
+        if (completed) {
           linkIndex += 1; // keep the other stores' "2 of 3" numbering steady
           checkoutBtn = el(
             'p',
@@ -6281,7 +6319,10 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
             `Order placed at ${storeName}${completed.order ? ` · ${completed.order}` : ''}`
           );
         } else if (checkoutUrl) {
-          if (completed) {
+          if (isWaiting) {
+            checkoutNoteEl.textContent = `Your browser held back the ${storeName} checkout. Press the button to open it. To let Alice open it for you, allow pop-ups for this site.`;
+            checkoutNoteEl.hidden = false;
+          } else if (orderedHere) {
             checkoutNoteEl.textContent = `You already placed an order at ${storeName}. Check these pieces before you pay again.`;
             checkoutNoteEl.hidden = false;
           }
@@ -6299,7 +6340,7 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
               el(
                 'a',
                 {
-                  className: storeBtnClass,
+                  className: btnClass,
                   href: checkoutUrl,
                   target: '_blank',
                   rel: 'noopener',
@@ -6317,7 +6358,7 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
             checkoutBtn = el(
               'a',
               {
-                className: storeBtnClass,
+                className: btnClass,
                 href: checkoutUrl,
                 target: '_blank',
                 rel: 'noopener',
@@ -6384,8 +6425,8 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
         'p',
         { className: 'bag-disclaimer' },
         combined.active
-          ? 'You review and pay in Shop Pay. Each store sends its own order and handles its own returns. Alice never pays.'
-          : "You check out on each store's own site. Alice never pays."
+          ? 'You review and pay in Shop Pay. Each store sends its own order and handles its own returns.'
+          : "You check out on each store's own site."
       )
     );
     bagBodyEl.scrollTop = 0;
@@ -6941,6 +6982,7 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
       ? 'The checkout window still has your earlier bag. To pay for this one, close that window and check out again.'
       : '';
     state.bagOpenedStores = new Set();
+    state.checkoutPrompt = null;
     state.bagData = { stores, links, total };
     state.bagCount = stores.reduce(
       (sum, s) => sum + (Array.isArray(s.added) ? s.added.length : 0),
@@ -7496,6 +7538,8 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
     // -----------------------------------------------------------------------
 
     bagReady: safeHandler((payload) => applyBagReady(payload, { fromAlice: true })),
+
+    openCheckout: safeHandler(openCheckoutForAlice),
 
     showOrderReview: safeHandler((payload) => {
       const raw =

@@ -86,6 +86,7 @@ export interface PageActions {
   orderPlaced: { order_id: string; stores: OrderStore[] };
   reveal: { outfit: number; url?: string; kind?: TryOnKind };
   bagReady: { stores: BagStore[]; links: BagLink[]; total: number };
+  openCheckout: { store?: string };                          // reply adds store and stores_left
   say: { caption: string };
   showSearch: { query: string; items: Item[]; title?: string; rack?: boolean }; // title replaces the "Results for" heading; rack shows up to 12 items
   showProduct: { item: Item; images: string[]; slot: string; why: string; sizes: string[]; details: string[]; description: string };

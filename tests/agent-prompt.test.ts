@@ -45,6 +45,7 @@ const REQUIRED_TOOLS = [
   'pick_outfit',
   'show_on_me',
   'add_to_bag',
+  'open_checkout',
   'remove_from_bag',
   'swap_piece',
   'show_product',
