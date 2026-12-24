@@ -6193,6 +6193,7 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
 
         let checkoutBtn = null;
         if (completed && completed.url === checkoutUrl) {
+          linkIndex += 1; // keep the other stores' "2 of 3" numbering steady
           checkoutBtn = el(
             'p',
             { className: 'bag-checkout-done', role: 'status' },
