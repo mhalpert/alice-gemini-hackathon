@@ -4414,7 +4414,8 @@ test('open_checkout opens the window on the page and reports only what the page 
 
   const opened = await tools.open_checkout.execute({}, fakeToolOpts('oc1'));
   assert.match(opened, /^OPENED: the Kith/);
-  assert.match(opened, /Still to check out after this one: Everlane/);
+  assert.match(opened, /Still to pay after this one: Everlane/);
+  assert.match(opened, /card appears by itself/);
   assert.deepEqual(sent.at(-1), ['openCheckout', {}]);
 
   // The same call again is a new request: the next store, or a retry after allowing pop-ups
@@ -4425,6 +4426,12 @@ test('open_checkout opens the window on the page and reports only what the page 
 
   await tools.open_checkout.execute({ store: ' Kith ' }, fakeToolOpts('oc3'));
   assert.deepEqual(sent.at(-1), ['openCheckout', { store: 'Kith' }]);
+
+  reply = { ok: true, store: 'Everlane', stores_left: [], ordered_before: true };
+  const again = await tools.open_checkout.execute({ paid_at: 'Kith' }, fakeToolOpts('oc4'));
+  assert.deepEqual(sent.at(-1), ['openCheckout', { paid_at: 'Kith' }]);
+  assert.match(again, /already ordered at Everlane/);
+  assert.doesNotMatch(again, /Still to pay/);
 
   for (const error of ['empty_bag', 'unknown_store', 'already_ordered', 'response timeout']) {
     reply = { ok: false, error };

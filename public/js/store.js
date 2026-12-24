@@ -1,6 +1,6 @@
 // Alice Store — renders the storefront and exposes synchronous page-action handlers.
 
-import { createCheckoutPopups } from './checkout.js';
+import { checkoutsLeft, createCheckoutPopups } from './checkout.js';
 import { combinedStores, createUniversalCheckout } from './universal-checkout.js';
 
 // Every nav item does something: the departments switch the boutique, the others jump to a section.
@@ -633,6 +633,8 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
     bagData: null,
     bagOpen: false,
     bagOpenedStores: new Set(),
+    openedCheckouts: new Map(), // store name (lower case) -> the checkout link last opened there
+    saidPaid: new Map(), // checkout link -> { store } the shopper told Alice they paid, unconfirmed
     completedCheckouts: new Map(), // checkout link -> { store, order } for orders the store confirmed
     orderedVariants: new Set(), // variant ids in those orders, so the combined checkout never buys them twice
     combinedNote: '', // what the last combined checkout left for the shopper to know
@@ -676,13 +678,22 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
     if (hadFocus) bagFooterEl.querySelector('.bag-checkout-all')?.focus();
   }
 
-  function recordOrder({ storeName, url, order, variantIds }) {
+  function recordOrder({ storeName, url, order, variantIds, showNext = false }) {
     if (state.completedCheckouts.has(url)) return;
     state.completedCheckouts.set(url, { store: storeName.toLowerCase(), order });
     for (const id of variantIds) state.orderedVariants.add(id);
     refreshBag();
+    const next = showNext && state.drawerMode === 'bag' ? nextCheckout() : null;
+    if (next) {
+      openBagDrawer();
+      showCheckoutCard(next, { paidAt: storeName });
+    }
     if (isCallLive()) {
-      sendToAlice(`I finished checking out at ${storeName}. That order is placed, so don't bag those pieces again.`);
+      sendToAlice(
+        `I finished checking out at ${storeName}. That order is placed, so don't bag those pieces again.${
+          next ? ` The Open checkout card for ${next.storeName} is on my screen now.` : ''
+        }`
+      );
     }
   }
 
@@ -767,6 +778,17 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
     return added.map((line) => line?.variant_id).filter(Boolean);
   }
 
+  function checkoutsDone() {
+    return new Map([...state.saidPaid, ...state.completedCheckouts]);
+  }
+
+  // The next store to pay, leaving out one whose checkout window is already open
+  function nextCheckout() {
+    if (!state.bagData) return null;
+    const left = checkoutsLeft(bagCheckouts(state.bagData), checkoutsDone());
+    return left.find((entry) => !checkoutPopups.isOpen(entry.checkoutUrl)) ?? null;
+  }
+
   function hideCheckoutCard() {
     checkoutCardEl.hidden = true;
     checkoutCardEl.replaceChildren();
@@ -774,7 +796,7 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
 
   // Browsers open a window only for a click unless the shopper allows pop-ups, and the stores do
   // not let their checkout load inside another site. So Alice brings the last step to one button.
-  function showCheckoutCard({ storeObj, storeName, checkoutUrl }) {
+  function showCheckoutCard({ storeObj, storeName, checkoutUrl }, { paidAt = '' } = {}) {
     const pieces = Array.isArray(storeObj.added) ? storeObj.added.length : 0;
     const summary = [
       pieces > 0 ? `${pieces} ${pieces === 1 ? 'piece' : 'pieces'}` : '',
@@ -798,10 +820,15 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
     checkoutCardEl.replaceChildren(
       el('p', { className: 'section-label' }, storeName),
       el('h3', { className: 'checkout-card-title' }, 'Your checkout is ready'),
+      paidAt
+        ? el('p', { className: 'checkout-card-hint', role: 'status' }, `Order placed at ${paidAt}. ${storeName} is next.`)
+        : '',
       summary.length > 0 ? el('p', { className: 'checkout-card-summary' }, summary.join(' · ')) : '',
       openEl,
       noteEl,
-      el('p', { className: 'checkout-card-hint' }, 'You can keep talking to Alice while you check out.'),
+      isCallLive()
+        ? el('p', { className: 'checkout-card-hint' }, 'You can keep talking to Alice while you check out.')
+        : '',
       el('button', { type: 'button', className: 'checkout-card-close', onClick: hideCheckoutCard }, 'Not now')
     );
     checkoutCardEl.hidden = false;
@@ -816,28 +843,38 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
     const wanted = typeof payload?.store === 'string' ? payload.store.trim().toLowerCase() : '';
     const named = wanted ? all.filter((entry) => entry.storeName.toLowerCase() === wanted) : all;
     if (named.length === 0) return { ok: false, error: 'unknown_store' };
-    const isLeft = (entry) => !state.completedCheckouts.has(entry.checkoutUrl);
-    const next = named.find(isLeft);
+    // "I paid" can come before the store confirms it, or without it when checkout is in a plain tab
+    const paidStore = typeof payload?.paid_at === 'string' ? payload.paid_at.trim().toLowerCase() : '';
+    const paidUrl = state.openedCheckouts.get(paidStore);
+    if (paidUrl) state.saidPaid.set(paidUrl, { store: paidStore });
+    const done = checkoutsDone();
+    const left = checkoutsLeft(all, done);
+    // A cart rebuilt after an order there is opened only when nothing else is left, and Alice is told
+    const next =
+      named.find((entry) => left.includes(entry)) ?? named.find((entry) => !done.has(entry.checkoutUrl));
     if (!next) return { ok: false, error: 'already_ordered' };
+    const ordered_before = !left.includes(next);
 
     const { storeObj, storeName, checkoutUrl } = next;
     const opened = checkoutPopups.openUnprompted(checkoutUrl, {
       onComplete: ({ order }) =>
-        recordOrder({ storeName, url: checkoutUrl, order, variantIds: bagVariantIds(storeObj) }),
+        recordOrder({ storeName, url: checkoutUrl, order, variantIds: bagVariantIds(storeObj), showNext: true }),
     });
+    if (opened) state.openedCheckouts.set(storeName.toLowerCase(), checkoutUrl);
     openBagDrawer();
     if (opened) hideCheckoutCard();
     else showCheckoutCard(next);
-    const stores_left = all.filter((entry) => entry !== next && isLeft(entry)).map((entry) => entry.storeName);
-    return { ok: opened, store: storeName, stores_left, ...(opened ? {} : { error: 'needs_tap' }) };
+    const stores_left = left.filter((entry) => entry !== next).map((entry) => entry.storeName);
+    return { ok: opened, store: storeName, stores_left, ordered_before, ...(opened ? {} : { error: 'needs_tap' }) };
   }
 
   // Opens the store's checkout in a popup; when that is not possible the link itself opens a tab
   function handleCheckoutClick(event, checkoutUrl, storeName, noteEl, variantIds) {
+    state.openedCheckouts.set(storeName.toLowerCase(), checkoutUrl);
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     noteEl.hidden = true;
     const opened = checkoutPopups.open(checkoutUrl, {
-      onComplete: ({ order }) => recordOrder({ storeName, url: checkoutUrl, order, variantIds }),
+      onComplete: ({ order }) => recordOrder({ storeName, url: checkoutUrl, order, variantIds, showNext: true }),
       onUnavailable: () => {
         noteEl.textContent = `The ${storeName} checkout window didn't open here. Use the button again to open it in a new tab.`;
         noteEl.hidden = false;
@@ -1566,6 +1603,8 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
     if (e.key !== 'Escape') return;
     if (state.productOpen) {
       handlers.hideProduct({});
+    } else if (!checkoutCardEl.hidden) {
+      hideCheckoutCard();
     } else if (state.bagOpen) {
       closeBagDrawer();
     } else if (searchBarOpen) {

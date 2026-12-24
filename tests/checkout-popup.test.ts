@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 // @ts-ignore: plain browser module
-import { createCheckoutPopups, orderLabel, STORE_ORIGINS } from '../public/js/checkout.js';
+import { checkoutsLeft, createCheckoutPopups, orderLabel, STORE_ORIGINS } from '../public/js/checkout.js';
 import { STORES } from '../src/store/stores.ts';
 
 const NOVA = 'https://www.fashionnova.com/cart/c/abc?key=1';
@@ -148,4 +148,60 @@ test('a window Alice opens without a click reports a block, and a click afterwar
   assert.equal(popups.openUnprompted(KITH), true);
   assert.equal(nodes[1].opens, 1);
   assert.equal(nodes[1].focuses, 1);
+});
+
+test('checkoutsLeft walks the stores in bag order and never brings back a store whose cart was rebuilt', () => {
+  const nova = { storeName: 'Fashion Nova', checkoutUrl: NOVA };
+  const nova2 = { storeName: 'Fashion Nova', checkoutUrl: `${NOVA}2` };
+  const kith = { storeName: 'Kith', checkoutUrl: KITH };
+  const none = { storeName: 'Everlane', checkoutUrl: null };
+  const paid = (...urls: string[]) => new Map(urls.map((u) => [u, { store: u === KITH ? 'kith' : 'fashion nova' }]));
+
+  assert.deepEqual(checkoutsLeft([nova, none, kith], paid()), [nova, kith]);
+  assert.deepEqual(checkoutsLeft([nova, none, kith], paid(NOVA)), [kith]);
+  assert.deepEqual(checkoutsLeft([nova, kith], paid(NOVA, KITH)), []);
+  // Two looks with their own carts at one store are both paid
+  assert.deepEqual(checkoutsLeft([nova, nova2, kith], paid(NOVA)), [nova2, kith]);
+  // The paid cart left the bag: the store's new cart may hold the same pieces
+  assert.deepEqual(checkoutsLeft([nova2, kith], paid(NOVA)), [kith]);
+});
+
+test('isOpen follows the window, and closing it is not an order', async () => {
+  const { popups, nodes } = await setup();
+  let orders = 0;
+  assert.equal(popups.isOpen(NOVA), false);
+  popups.open(NOVA, { onComplete: () => (orders += 1) });
+  assert.equal(popups.isOpen(NOVA), true);
+  nodes[0].emit('close');
+  assert.equal(popups.isOpen(NOVA), false);
+  assert.equal(orders, 0);
+});
+
+test('a window closed before the kit notices opens again on the next press', async () => {
+  const nodes: FakeKit[] = [];
+  const opened: { closed: boolean }[] = [];
+  const popups = createCheckoutPopups({
+    load: async () => {},
+    createElement: () => {
+      const node = new FakeKit();
+      nodes.push(node);
+      return node;
+    },
+    capture: (run: () => void) => {
+      run();
+      opened.push({ closed: false });
+      return opened.at(-1);
+    },
+  });
+  await popups.loaded;
+  popups.open(NOVA);
+  popups.open(NOVA);
+  assert.equal(nodes[0].opens, 1, 'an open window is only focused');
+
+  opened[0].closed = true; // and no close event from the kit yet
+  assert.equal(popups.isOpen(NOVA), false);
+  assert.equal(popups.open(NOVA), true);
+  assert.equal(nodes[0].opens, 2);
+  nodes[0].emit('close'); // the kit reports the old window late
+  assert.equal(popups.isOpen(NOVA), true);
 });

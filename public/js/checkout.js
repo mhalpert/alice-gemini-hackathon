@@ -28,6 +28,24 @@ function createKitElement() {
   return node;
 }
 
+// The kit keeps its window to itself and notices a closed one only when this page regains focus.
+// Holding the window it opens tells us at once, so a shopper who closed it can open it again.
+function catchWindow(run) {
+  if (typeof window === 'undefined') {
+    run();
+    return null;
+  }
+  const original = window.open;
+  let opened = null;
+  window.open = (...args) => (opened = original.apply(window, args));
+  try {
+    run();
+  } finally {
+    window.open = original;
+  }
+  return opened;
+}
+
 /** The order number or id Shopify reports on completion, when it sends one. */
 export function orderLabel(checkout) {
   const order = checkout && typeof checkout === 'object' ? checkout.order : null;
@@ -35,7 +53,25 @@ export function orderLabel(checkout) {
   return typeof label === 'string' && label.trim() ? label.trim().slice(0, 40) : '';
 }
 
-export function createCheckoutPopups({ load = loadKit, createElement = createKitElement } = {}) {
+/**
+ * The bag's store checkouts still to pay, in bag order. `done` maps a checkout link to the store
+ * it was paid at. A paid link that is no longer in the bag means that store's cart was rebuilt
+ * afterwards and may hold the same pieces, so that store is not brought up again by itself.
+ */
+export function checkoutsLeft(entries, done) {
+  const inBag = new Set(entries.map((entry) => entry.checkoutUrl));
+  const rebuilt = new Set([...done].filter(([url]) => !inBag.has(url)).map(([, order]) => order.store));
+  return entries.filter(
+    ({ checkoutUrl, storeName }) =>
+      checkoutUrl && !done.has(checkoutUrl) && !rebuilt.has(storeName.toLowerCase())
+  );
+}
+
+export function createCheckoutPopups({
+  load = loadKit,
+  createElement = createKitElement,
+  capture = catchWindow,
+} = {}) {
   let ready = false;
   // Once the browser blocks a popup, plain links are the reliable way for the rest of the visit.
   let blocked = false;
@@ -54,12 +90,16 @@ export function createCheckoutPopups({ load = loadKit, createElement = createKit
       }
     );
 
+  function isUp(entry) {
+    return entry.window ? !entry.window.closed : entry.isOpen;
+  }
+
   function open(url, { onComplete, onUnavailable, unprompted = false } = {}) {
     if (!ready || blocked || typeof url !== 'string' || !url.startsWith('https://')) return false;
 
     let entry = windows.get(url);
     if (entry?.failed) return false;
-    if (entry?.isOpen) {
+    if (entry && isUp(entry)) {
       entry.node.focus();
       return true;
     }
@@ -92,7 +132,7 @@ export function createCheckoutPopups({ load = loadKit, createElement = createKit
     entry.handlers = { onComplete, onUnavailable };
     entry.isOpen = true;
     entry.unprompted = unprompted;
-    entry.node.open();
+    entry.window = capture(() => entry.node.open());
     entry.unprompted = false;
     return true;
   }
@@ -100,8 +140,13 @@ export function createCheckoutPopups({ load = loadKit, createElement = createKit
   // For when Alice opens the checkout and no click is behind it. True only when the window is
   // really open: browsers hold it back unless the shopper allows pop-ups for this site.
   function openUnprompted(url, handlers = {}) {
-    return open(url, { ...handlers, unprompted: true }) && windows.get(url).isOpen;
+    return open(url, { ...handlers, unprompted: true }) && isUp(windows.get(url));
   }
 
-  return { open, openUnprompted, loaded };
+  function isOpen(url) {
+    const entry = windows.get(url);
+    return Boolean(entry && isUp(entry));
+  }
+
+  return { open, openUnprompted, isOpen, loaded };
 }

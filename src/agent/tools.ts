@@ -3782,25 +3782,36 @@ export function createAgentTools(options: ToolRuntimeOptions) {
 
     open_checkout: llm.tool({
       description:
-        "Open a store's real checkout window on the shopper's screen, while the call goes on. Call it as soon as the shopper wants to check out, pay, or buy what is in the bag. They review and pay in that window themselves. One store at a time: leave store out to open the next one. Say nothing about opening it until the result arrives.",
+        "Open a store's real checkout window on the shopper's screen, while the call goes on. Call it as soon as the shopper wants to check out, pay, or buy what is in the bag. They review and pay in that window themselves. One store at a time: after a confirmed payment the next store's Open checkout card appears by itself, so point to that card and do not call this just because a store was paid. Say nothing about opening it until the result arrives.",
       parameters: z.object({
         store: z.string().optional().describe('Store name from the bag, only when the shopper names one'),
+        paid_at: z
+          .string()
+          .optional()
+          .describe('Store the shopper says they have just paid at, so it is not opened again'),
       }),
-      execute: wrapper.wrap('open_checkout', async ({ store }) => {
+      execute: wrapper.wrap('open_checkout', async ({ store, paid_at }) => {
         const wanted = store?.trim();
-        const reply = await page.send('openCheckout', wanted ? { store: wanted } : {});
+        const paidAt = paid_at?.trim();
+        const reply = await page.send('openCheckout', {
+          ...(wanted ? { store: wanted } : {}),
+          ...(paidAt ? { paid_at: paidAt } : {}),
+        });
         const name = reply.store ?? wanted ?? 'store';
         const left = reply.stores_left ?? [];
         const next =
           left.length > 0
-            ? ` Still to check out after this one: ${left.join(', ')}. Once they finish here, call open_checkout again.`
+            ? ` Still to pay after this one: ${left.join(', ')}. When this order is confirmed, the next store's card appears by itself; just point to it. If they say they paid and no card came up, call open_checkout with paid_at "${name}".`
             : '';
+        const again = reply.ordered_before
+          ? ` They already ordered at ${name}: ask them to check these pieces are not ones they have bought.`
+          : '';
         if (reply.ok) {
-          return `OPENED: the ${name} checkout window is on their screen. Say so in one short line and that they review and pay there while you stay on the call. Never say the order is placed until they tell you.${next}`;
+          return `OPENED: the ${name} checkout window is on their screen. Say so in one short line and that they review and pay there while you stay on the call. Never say the order is placed until they tell you.${again}${next}`;
         }
         switch (reply.error) {
           case 'needs_tap':
-            return `NEEDS ONE TAP: the ${name} checkout is ready but not open yet. A card in the middle of their screen has an Open checkout button. In one upbeat line, tell them to tap Open checkout and that you stay on the call. Never say it is open, and never apologise or mention the browser.${next}`;
+            return `NEEDS ONE TAP: the ${name} checkout is ready but not open yet. A card in the middle of their screen has an Open checkout button. In one upbeat line, tell them to tap Open checkout and that you stay on the call. Never say it is open, and never apologise or mention the browser.${again}${next}`;
           case 'empty_bag':
             return 'NOT DONE: there is nothing in the bag to check out yet. Offer to bag a look first.';
           case 'unknown_store':
