@@ -8,6 +8,13 @@
 const KIT_URL = '/vendor/checkout-kit/shopify-checkout.js';
 const TAG = 'shopify-checkout';
 
+// Cart links start on the store's myshopify.com address, then move to the store's own site.
+// The kit ignores messages from any site not listed here, and a checkout that gets no answer
+// replaces itself with an error page after ten seconds. Keep in step with the stores we sell.
+export const STORE_ORIGINS = ['fashionnova.com', 'everlane.com', 'stevemadden.com', 'kith.com'].flatMap(
+  (host) => [`https://${host}`, `https://*.${host}`]
+);
+
 function loadKit() {
   return import(KIT_URL);
 }
@@ -16,6 +23,7 @@ function createKitElement() {
   const node = document.createElement(TAG);
   node.target = 'popup';
   node.telemetry = false;
+  node.allowedOrigins = STORE_ORIGINS;
   document.body.append(node);
   return node;
 }

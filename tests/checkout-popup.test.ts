@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 // @ts-ignore: plain browser module
-import { createCheckoutPopups, orderLabel } from '../public/js/checkout.js';
+import { createCheckoutPopups, orderLabel, STORE_ORIGINS } from '../public/js/checkout.js';
+import { STORES } from '../src/store/stores.ts';
 
 const NOVA = 'https://www.fashionnova.com/cart/c/abc?key=1';
 const KITH = 'https://kith.com/cart/c/def?key=2';
@@ -122,4 +123,9 @@ test('npm install vendors every file the popup imports', () => {
   };
   visit(new URL('shopify-checkout.js', dir));
   assert.ok(seen.size > 1);
+});
+
+test("the kit trusts exactly the sites of the stores we sell, where their checkouts end up", () => {
+  const expected = STORES.flatMap(({ site }) => [`https://${site}`, `https://*.${site}`]);
+  assert.deepEqual([...STORE_ORIGINS].sort(), expected.sort());
 });
