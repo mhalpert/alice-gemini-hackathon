@@ -2803,6 +2803,22 @@ body.call-live .bag-fallback-talk-btn {
   display: none;
 }
 
+.bag-checkout-done {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid currentColor;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: center;
+  color: var(--ink);
+}
+
+/* Checkout Kit covers the page while its window is open. Alice's call and its controls live on
+   this page, so keep it usable; the bag itself says what happened. */
+shopify-checkout::part(overlay) {
+  display: none;
+}
+
 .bag-not-added {
   padding: 12px 14px;
   background: #fbf3e4;
