@@ -19,7 +19,9 @@ const kitTo = new URL('checkout-kit/', toDir);
 
 try {
   mkdirSync(new URL('chunks/', kitTo), { recursive: true });
-  copyFileSync(new URL('shopify-checkout.js', kitFrom), new URL('shopify-checkout.js', kitTo));
+  for (const file of ['shopify-checkout.js', 'shopify-universal-checkout.js']) {
+    copyFileSync(new URL(file, kitFrom), new URL(file, kitTo));
+  }
   cpSync(new URL('chunks/', kitFrom), new URL('chunks/', kitTo), {
     recursive: true,
     filter: (src) => !/\.(d\.ts|map)$/.test(src),

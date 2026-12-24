@@ -2815,7 +2815,8 @@ body.call-live .bag-fallback-talk-btn {
 
 /* Checkout Kit covers the page while its window is open. Alice's call and its controls live on
    this page, so keep it usable; the bag itself says what happened. */
-shopify-checkout::part(overlay) {
+shopify-checkout::part(overlay),
+shopify-universal-checkout::part(overlay) {
   display: none;
 }
 

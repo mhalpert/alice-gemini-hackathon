@@ -50,8 +50,9 @@ export interface BagOut { carts: CartResult[]; summary: string; total_usd: numbe
 
 export type TryOnState = 'rendering' | 'ready' | 'failed';
 
-// One line in the bag. `reason` is set only on lines that were not added.
-export interface BagLine { title: string; slot: string; image: string; price: number; size?: string | null; reason?: string }
+// One line in the bag. `reason` is set only on lines that were not added; `variant_id` only on added
+// lines while ALICE_UNIVERSAL_CHECKOUT is on.
+export interface BagLine { title: string; slot: string; image: string; price: number; size?: string | null; reason?: string; variant_id?: string }
 export interface BagStore { store: string; added: BagLine[]; not_added: BagLine[]; subtotal: number | null }
 export interface BagLink { store: string; url: string }
 

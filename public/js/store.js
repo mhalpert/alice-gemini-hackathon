@@ -1,6 +1,7 @@
 // Alice Store — renders the storefront and exposes synchronous page-action handlers.
 
 import { createCheckoutPopups } from './checkout.js';
+import { combinedStores, createUniversalCheckout } from './universal-checkout.js';
 
 // Every nav item does something: the departments switch the boutique, the others jump to a section.
 const NAV_ITEMS = [
@@ -633,6 +634,9 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
     bagOpen: false,
     bagOpenedStores: new Set(),
     completedCheckouts: new Map(), // store name (lower case) -> { url, order } for orders the store confirmed
+    orderedVariants: new Set(), // variant ids in those orders, so the combined checkout never buys them twice
+    combinedNote: '', // what the last combined checkout left for the shopper to know
+    combinedOff: false, // an order went through that we couldn't match, so only store links are safe
     directBag: null, // { department, name, number?, entries: [{ piece, size }], sizes }
     drawerMode: 'bag', // 'bag' | 'review' | 'result'
     orderReview: null,
@@ -662,21 +666,93 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
 
   const checkoutPopups = createCheckoutPopups();
 
+  function refreshBag() {
+    // Leave an order review or result on screen alone
+    if (state.drawerMode !== 'bag' || !state.bagData) return;
+    const top = bagBodyEl.scrollTop;
+    const hadFocus = document.activeElement?.classList.contains('bag-checkout-all');
+    renderBagDrawer(state.bagData);
+    bagBodyEl.scrollTop = top;
+    if (hadFocus) bagFooterEl.querySelector('.bag-checkout-all')?.focus();
+  }
+
+  function recordOrder({ storeName, url, order, variantIds }) {
+    const key = storeName.toLowerCase();
+    if (state.completedCheckouts.get(key)?.url === url) return;
+    state.completedCheckouts.set(key, { url, order });
+    for (const id of variantIds) state.orderedVariants.add(id);
+    refreshBag();
+    if (isCallLive()) {
+      sendToAlice(`I finished checking out at ${storeName}. That order is placed, so don't bag those pieces again.`);
+    }
+  }
+
+  const combinedCheckout = createUniversalCheckout({
+    onStatus: refreshBag,
+    onOrder: ({ store, variantIds, order }) =>
+      recordOrder({ storeName: store, url: bagLinkFor(store), order, variantIds }),
+    onUnknownOrder: () => {
+      state.combinedOff = true;
+      state.combinedNote = 'An order went through. Check your email for it before you pay for anything else here.';
+      refreshBag();
+    },
+    onStoreFailed: (store) => {
+      state.combinedNote = `${store} couldn't finish in this checkout. Use its own button instead.`;
+      refreshBag();
+    },
+  });
+
+  function bagLinkFor(storeName) {
+    const key = storeName.trim().toLowerCase();
+    const links = (state.bagData?.links ?? []).filter(
+      (l) => typeof l?.store === 'string' && l.store.trim().toLowerCase() === key
+    );
+    return links.length > 0 ? safeExternalUrl(links[links.length - 1].url) : null;
+  }
+
+  // One button for every store in the bag, or null when only the stores' own buttons can be used
+  function renderCombinedCheckout(stores) {
+    const combined = state.combinedOff ? null : combinedStores(stores, state.orderedVariants);
+    combinedCheckout.bagChanged(combined);
+    const status = combinedCheckout.statusFor(combined);
+    const note =
+      status === 'unavailable'
+        ? "One checkout isn't available for this bag right now. Use each store's button above."
+        : status === 'blocked'
+          ? 'Your browser held back the checkout window. Press the button again to open it.'
+          : state.combinedNote;
+    const noteEl = note ? el('p', { className: 'bag-fallback-note', role: 'status' }, note) : null;
+    // An open checkout keeps its button even when too few stores are left for a new one
+    if (status === 'unavailable' || (!combined && status !== 'open')) return { active: false, nodes: [noteEl] };
+
+    combinedCheckout.warm();
+    const label = {
+      preparing: 'Preparing your checkout…',
+      blocked: 'Open checkout',
+      open: 'Return to checkout',
+    }[status];
+    const button = el(
+      'button',
+      {
+        type: 'button',
+        className: 'btn-primary bag-checkout-btn bag-checkout-all',
+        disabled: status === 'preparing',
+        onClick: () => {
+          if (status !== 'open') state.combinedNote = '';
+          combinedCheckout.press(combined);
+        },
+      },
+      label ?? `Check out all ${combined.length} stores with Shop Pay`
+    );
+    return { active: true, nodes: [button, noteEl] };
+  }
+
   // Opens the store's checkout in a popup; when that is not possible the link itself opens a tab
-  function handleCheckoutClick(event, checkoutUrl, storeName, noteEl) {
+  function handleCheckoutClick(event, checkoutUrl, storeName, noteEl, variantIds) {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     noteEl.hidden = true;
     const opened = checkoutPopups.open(checkoutUrl, {
-      onComplete: ({ order }) => {
-        const key = storeName.toLowerCase();
-        if (state.completedCheckouts.get(key)?.url === checkoutUrl) return;
-        state.completedCheckouts.set(key, { url: checkoutUrl, order });
-        // Leave an order review or result on screen alone
-        if (state.drawerMode === 'bag' && state.bagData) renderBagDrawer(state.bagData);
-        if (isCallLive()) {
-          sendToAlice(`I finished checking out at ${storeName}. That order is placed, so don't bag those pieces again.`);
-        }
-      },
+      onComplete: ({ order }) => recordOrder({ storeName, url: checkoutUrl, order, variantIds }),
       onUnavailable: () => {
         noteEl.textContent = `The ${storeName} checkout window didn't open here. Use the button again to open it in a new tab.`;
         noteEl.hidden = false;
@@ -6079,6 +6155,10 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
     bagFooterEl.hidden = false;
     bagBodyEl.classList.remove('bag-panel-body--no-footer');
 
+    const combined = renderCombinedCheckout(stores);
+    // With one button for the whole bag, the stores' own buttons step back
+    const storeBtnClass = `${combined.active ? 'btn-secondary' : 'btn-primary'} bag-checkout-btn`;
+
     const linkByStore = new Map();
     for (const link of links) {
       if (link && typeof link.store === 'string' && typeof link.url === 'string') {
@@ -6183,6 +6263,7 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
             )
           : null;
 
+        const variantIds = addedLines.map((line) => line.variant_id).filter(Boolean);
         const completed = state.completedCheckouts.get(storeName.toLowerCase());
         const checkoutNoteEl = el('p', {
           className: 'bag-fallback-note',
@@ -6218,14 +6299,14 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
               el(
                 'a',
                 {
-                  className: 'btn-primary bag-checkout-btn',
+                  className: storeBtnClass,
                   href: checkoutUrl,
                   target: '_blank',
                   rel: 'noopener',
                   onClick: (event) => {
                     state.bagOpenedStores.add(storeKey);
                     openedEl.hidden = false;
-                    handleCheckoutClick(event, checkoutUrl, storeName, checkoutNoteEl);
+                    handleCheckoutClick(event, checkoutUrl, storeName, checkoutNoteEl, variantIds);
                   },
                 },
                 `Checkout at ${storeName} · ${linkIndex} of ${checkoutLinkCount}`
@@ -6236,11 +6317,11 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
             checkoutBtn = el(
               'a',
               {
-                className: 'btn-primary bag-checkout-btn',
+                className: storeBtnClass,
                 href: checkoutUrl,
                 target: '_blank',
                 rel: 'noopener',
-                onClick: (event) => handleCheckoutClick(event, checkoutUrl, storeName, checkoutNoteEl),
+                onClick: (event) => handleCheckoutClick(event, checkoutUrl, storeName, checkoutNoteEl, variantIds),
               },
               `Checkout at ${storeName}`
             );
@@ -6298,7 +6379,14 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
         el('span', { className: 'bag-total-label' }, 'Total'),
         el('span', { className: 'bag-total-value' }, formatPrice(displayTotal))
       ),
-      el('p', { className: 'bag-disclaimer' }, "You check out on each store's own site. Alice never pays.")
+      ...combined.nodes.filter(Boolean),
+      el(
+        'p',
+        { className: 'bag-disclaimer' },
+        combined.active
+          ? 'You review and pay in Shop Pay. Each store sends its own order and handles its own returns. Alice never pays.'
+          : "You check out on each store's own site. Alice never pays."
+      )
     );
     bagBodyEl.scrollTop = 0;
   }
@@ -6849,6 +6937,9 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
     state.orderConfirmedId = null;
     state.orderResult = null;
     state.drawerMode = 'bag';
+    state.combinedNote = combinedCheckout.isOpen()
+      ? 'The checkout window still has your earlier bag. To pay for this one, close that window and check out again.'
+      : '';
     state.bagOpenedStores = new Set();
     state.bagData = { stores, links, total };
     state.bagCount = stores.reduce(

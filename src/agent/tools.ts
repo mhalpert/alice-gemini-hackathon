@@ -7,6 +7,7 @@ import { calllog } from '../calllog.ts';
 import * as defaultMediaModule from '../media/index.ts';
 import type { SearchOpts } from '../store/catalog.ts';
 import type { BagLineAdded, BagLineNotAdded } from '../store/index.ts';
+import { checkoutVariantField } from '../store/universal.ts';
 import * as defaultTryOnModule from '../tryon.ts';
 import type {
   BagLine,
@@ -661,6 +662,7 @@ export function bagOutToPagePayload(
             ? ext.price
             : (piece?.item.price ?? 0),
         size: entry.size !== undefined ? entry.size : fallbackSize,
+        ...checkoutVariantField(entry.variant_id),
       };
     });
 
