@@ -1,0 +1,89 @@
+// Opens a store's own checkout in a popup over the shop, using Shopify's Checkout Kit
+// (copied into public/vendor/checkout-kit/ by scripts/vendor.mjs).
+//
+// The bag's "Checkout at <store>" button stays a normal link. open() returns true only when
+// it has taken over the click; on false the caller lets the link open a new tab as before.
+// Payment happens on the store's page. Nothing here reads or sends payment details.
+
+const KIT_URL = '/vendor/checkout-kit/shopify-checkout.js';
+const TAG = 'shopify-checkout';
+
+function loadKit() {
+  return import(KIT_URL);
+}
+
+function createKitElement() {
+  const node = document.createElement(TAG);
+  node.target = 'popup';
+  node.telemetry = false;
+  document.body.append(node);
+  return node;
+}
+
+/** The order number or id Shopify reports on completion, when it sends one. */
+export function orderLabel(checkout) {
+  const order = checkout && typeof checkout === 'object' ? checkout.order : null;
+  const label = order && typeof order === 'object' ? order.label : null;
+  return typeof label === 'string' && label.trim() ? label.trim().slice(0, 40) : '';
+}
+
+export function createCheckoutPopups({ load = loadKit, createElement = createKitElement } = {}) {
+  let ready = false;
+  // Once the browser blocks a popup, plain links are the reliable way for the rest of the visit.
+  let blocked = false;
+  // One element per checkout link: changing an element's link would close a window that is
+  // open on another store, possibly in the middle of a payment.
+  const windows = new Map();
+
+  const loaded = Promise.resolve()
+    .then(load)
+    .then(
+      () => {
+        ready = true;
+      },
+      (err) => {
+        console.warn('[checkout] popup unavailable, using plain links', err);
+      }
+    );
+
+  function open(url, { onComplete, onUnavailable } = {}) {
+    if (!ready || blocked || typeof url !== 'string' || !url.startsWith('https://')) return false;
+
+    let entry = windows.get(url);
+    if (entry?.failed) return false;
+    if (entry?.isOpen) {
+      entry.node.focus();
+      return true;
+    }
+    if (!entry) {
+      const node = createElement();
+      node.src = url;
+      entry = { node, isOpen: false, failed: false, handlers: {} };
+      windows.set(url, entry);
+      const current = entry;
+      node.addEventListener('complete', (event) => {
+        current.handlers.onComplete?.({ order: orderLabel(event.detail?.checkout) });
+      });
+      node.addEventListener('close', () => {
+        current.isOpen = false;
+      });
+      node.addEventListener('blocked', () => {
+        blocked = true;
+        current.isOpen = false;
+        current.handlers.onUnavailable?.();
+      });
+      node.addEventListener('error', (event) => {
+        console.warn('[checkout] store checkout reported', event.detail?.error?.code);
+        current.failed = true;
+        current.isOpen = false;
+        current.handlers.onUnavailable?.();
+      });
+    }
+    entry.handlers = { onComplete, onUnavailable };
+    entry.isOpen = true;
+    entry.node.open();
+    return true;
+  }
+
+  return { open, loaded };
+}

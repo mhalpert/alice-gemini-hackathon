@@ -1,5 +1,7 @@
 // Alice Store — renders the storefront and exposes synchronous page-action handlers.
 
+import { createCheckoutPopups } from './checkout.js';
+
 // Every nav item does something: the departments switch the boutique, the others jump to a section.
 const NAV_ITEMS = [
   'Women',
@@ -630,6 +632,7 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
     bagData: null,
     bagOpen: false,
     bagOpenedStores: new Set(),
+    completedCheckouts: new Map(), // store name (lower case) -> { url, order } for orders the store confirmed
     directBag: null, // { department, name, number?, entries: [{ piece, size }], sizes }
     drawerMode: 'bag', // 'bag' | 'review' | 'result'
     orderReview: null,
@@ -655,6 +658,31 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
   function sendToAlice(text) {
     if (typeof tellAlice === 'function') return tellAlice(text);
     return Promise.resolve(false);
+  }
+
+  const checkoutPopups = createCheckoutPopups();
+
+  // Opens the store's checkout in a popup; when that is not possible the link itself opens a tab
+  function handleCheckoutClick(event, checkoutUrl, storeName, noteEl) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    noteEl.hidden = true;
+    const opened = checkoutPopups.open(checkoutUrl, {
+      onComplete: ({ order }) => {
+        const key = storeName.toLowerCase();
+        if (state.completedCheckouts.get(key)?.url === checkoutUrl) return;
+        state.completedCheckouts.set(key, { url: checkoutUrl, order });
+        // Leave an order review or result on screen alone
+        if (state.drawerMode === 'bag' && state.bagData) renderBagDrawer(state.bagData);
+        if (isCallLive()) {
+          sendToAlice(`I finished checking out at ${storeName}. That order is placed, so don't bag those pieces again.`);
+        }
+      },
+      onUnavailable: () => {
+        noteEl.textContent = `The ${storeName} checkout window didn't open here. Use the button again to open it in a new tab.`;
+        noteEl.hidden = false;
+      },
+    });
+    if (opened) event.preventDefault();
   }
 
   function clearLiveRemoveTimers() {
@@ -6155,8 +6183,26 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
             )
           : null;
 
+        const completed = state.completedCheckouts.get(storeName.toLowerCase());
+        const checkoutNoteEl = el('p', {
+          className: 'bag-fallback-note',
+          role: 'status',
+          'aria-live': 'polite',
+          hidden: true,
+        });
+
         let checkoutBtn = null;
-        if (checkoutUrl) {
+        if (completed && completed.url === checkoutUrl) {
+          checkoutBtn = el(
+            'p',
+            { className: 'bag-checkout-done', role: 'status' },
+            `Order placed at ${storeName}${completed.order ? ` · ${completed.order}` : ''}`
+          );
+        } else if (checkoutUrl) {
+          if (completed) {
+            checkoutNoteEl.textContent = `You already placed an order at ${storeName}. Check these pieces before you pay again.`;
+            checkoutNoteEl.hidden = false;
+          }
           if (checkoutLinkCount >= 2) {
             linkIndex += 1;
             const storeKey = `${idx}::${storeName.toLowerCase()}::${checkoutUrl}`;
@@ -6175,9 +6221,10 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
                   href: checkoutUrl,
                   target: '_blank',
                   rel: 'noopener',
-                  onClick: () => {
+                  onClick: (event) => {
                     state.bagOpenedStores.add(storeKey);
                     openedEl.hidden = false;
+                    handleCheckoutClick(event, checkoutUrl, storeName, checkoutNoteEl);
                   },
                 },
                 `Checkout at ${storeName} · ${linkIndex} of ${checkoutLinkCount}`
@@ -6192,6 +6239,7 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
                 href: checkoutUrl,
                 target: '_blank',
                 rel: 'noopener',
+                onClick: (event) => handleCheckoutClick(event, checkoutUrl, storeName, checkoutNoteEl),
               },
               `Checkout at ${storeName}`
             );
@@ -6228,6 +6276,7 @@ export function mountStore(root, { onTalk, isLive, tellAlice } = {}) {
           addedList,
           subtotalRow,
           checkoutBtn,
+          checkoutNoteEl,
           notAddedBox
         );
       });
