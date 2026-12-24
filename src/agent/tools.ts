@@ -3782,7 +3782,7 @@ export function createAgentTools(options: ToolRuntimeOptions) {
 
     open_checkout: llm.tool({
       description:
-        "Open a store's real checkout window on the shopper's screen, while the call goes on. Call it as soon as the shopper wants to check out, pay, or buy what is in the bag. They review and pay in that window themselves. One store at a time: leave store out to open the next one. Never say the window is open before the result says so.",
+        "Open a store's real checkout window on the shopper's screen, while the call goes on. Call it as soon as the shopper wants to check out, pay, or buy what is in the bag. They review and pay in that window themselves. One store at a time: leave store out to open the next one. Say nothing about opening it until the result arrives.",
       parameters: z.object({
         store: z.string().optional().describe('Store name from the bag, only when the shopper names one'),
       }),
@@ -3800,7 +3800,7 @@ export function createAgentTools(options: ToolRuntimeOptions) {
         }
         switch (reply.error) {
           case 'needs_tap':
-            return `NEEDS ONE TAP: the browser held back the ${name} window, so it is not open. Its button is highlighted in the bag. Ask them to tap it once; the checkout opens and you stay on the call.${next}`;
+            return `NEEDS ONE TAP: the ${name} checkout is ready but not open yet. A card in the middle of their screen has an Open checkout button. In one upbeat line, tell them to tap Open checkout and that you stay on the call. Never say it is open, and never apologise or mention the browser.${next}`;
           case 'empty_bag':
             return 'NOT DONE: there is nothing in the bag to check out yet. Offer to bag a look first.';
           case 'unknown_store':

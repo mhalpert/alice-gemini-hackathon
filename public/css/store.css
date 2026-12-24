@@ -2776,9 +2776,54 @@ body.call-live .bag-fallback-talk-btn {
   text-align: center;
 }
 
-.bag-checkout-btn.is-waiting {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
+.checkout-card {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 3;
+  transform: translate(-50%, -50%);
+  display: grid;
+  gap: var(--space-3);
+  width: min(400px, calc(100vw - 32px));
+  padding: var(--space-6);
+  text-align: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: 0 24px 70px rgba(26, 23, 20, 0.28);
+  pointer-events: auto;
+}
+
+.checkout-card[hidden] {
+  display: none;
+}
+
+.checkout-card-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1.15;
+}
+
+.checkout-card-summary,
+.checkout-card-hint {
+  margin: 0;
+  color: var(--ink-muted);
+}
+
+.checkout-card-hint {
+  font-size: 12.5px;
+}
+
+.checkout-card-close {
+  justify-self: center;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  background: none;
+  color: var(--ink-muted);
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .bag-checkout-row {
