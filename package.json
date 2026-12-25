@@ -40,6 +40,7 @@
     "@livekit/agents-plugin-tavus": "^1.11.1",
     "@livekit/noise-cancellation-node": "0.3.1",
     "@livekit/rtc-node": "1.2.3",
+    "@shopify/checkout-kit": "4.1.0",
     "jpeg-js": "0.4.4",
     "livekit-client": "2.25.0",
     "livekit-server-sdk": "2.20.1",

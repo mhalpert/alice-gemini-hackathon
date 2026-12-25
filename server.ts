@@ -24,6 +24,12 @@ import {
 } from './src/store/bag-page.ts';
 import { getProduct as defaultGetProduct, search as defaultSearch } from './src/store/catalog.ts';
 import { searchMixed as defaultSearchMixed } from './src/store/index.ts';
+import type { UniversalCheckoutClient } from './src/store/universal.ts';
+import {
+  createUniversalCheckoutClient,
+  isUniversalCheckoutOn,
+  parseUniversalRequest,
+} from './src/store/universal.ts';
 import { startLibraryRefreshSchedule } from './src/library/schedule.ts';
 import type { StorefrontResult } from './src/store/storefront.ts';
 import {
@@ -90,6 +96,7 @@ export interface AliceServerOptions {
   remoteAddress?: (req: IncomingMessage) => string | undefined;
   now?: () => number;
   activeCallsClient?: ActiveCallsClient;
+  universalCheckout?: UniversalCheckoutClient;
 }
 
 export interface AliceHttpsServerOptions extends AliceServerOptions {
@@ -112,6 +119,7 @@ const MAX_BAG_BODY_BYTES = 16 * 1024;
 const BAG_RATE_LIMIT_MAX = 6;
 const BAG_GLOBAL_RATE_LIMIT_MAX = 20;
 const BAG_RATE_LIMIT_WINDOW_MS = 60_000;
+const UNIVERSAL_RATE_LIMIT_MAX = 6;
 const BAG_BUDGET_MS = 8000;
 const RATE_LIMIT_MAX = 20;
 const RATE_LIMIT_WINDOW_MS = 60_000;
@@ -961,6 +969,7 @@ export function createAliceHandler(opts: AliceServerOptions = {}): RequestListen
   const rateBuckets = new Map<string, number[]>();
   const browseRateBuckets = new Map<string, number[]>();
   const bagRateBuckets = new Map<string, number[]>();
+  const universalRateBuckets = new Map<string, number[]>();
   const bagInFlight = new Map<string, { hash: string; promise: Promise<BagBuildOutcome> }>();
   let bagGlobalTimestamps: number[] = [];
   const badPasscodeBuckets = new Map<string, number[]>();
@@ -990,6 +999,8 @@ export function createAliceHandler(opts: AliceServerOptions = {}): RequestListen
   const getProductFn = opts.store?.getProduct ?? defaultGetProduct;
   const sizeVariantFn = opts.store?.sizeVariant ?? defaultSizeVariant;
   const createCartFn = opts.store?.createCart ?? defaultCreateCart;
+  const universalCheckout =
+    opts.universalCheckout ?? createUniversalCheckoutClient({ env: opts.env, now: nowFn });
   const storefrontFn =
     opts.store?.storefront ??
     createStorefront({
@@ -2038,6 +2049,65 @@ export function createAliceHandler(opts: AliceServerOptions = {}): RequestListen
           ...addrLog,
         });
         sendJson(res, 200, payload, { 'Cache-Control': 'no-store' });
+        return;
+      }
+
+      // 3a-2. POST /api/universal-checkout — one Shop Pay checkout for a bag from several stores.
+      // Off unless ALICE_UNIVERSAL_CHECKOUT=on. The reply's link is private to this shopper: never log it.
+      if (rawPathname === '/api/universal-checkout' && isUniversalCheckoutOn(env)) {
+        const noStore = { 'Cache-Control': 'no-store' };
+        if (method !== 'POST') {
+          sendJson(res, 405, { error: 'method_not_allowed' }, { Allow: 'POST' });
+          return;
+        }
+        // As for /api/bag, a trusted proxy may rewrite Host, so a mismatch is only fatal without one
+        if (!originMatchesHost(req.headers.origin, req.headers.host) && !isTrustProxyEnabled(env)) {
+          sendJson(res, 403, { error: 'bad_origin' }, noStore);
+          return;
+        }
+        const mediaType = (req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+        if (mediaType !== 'application/json') {
+          sendJson(res, 415, { error: 'json_only' }, noStore);
+          return;
+        }
+        const bodyResult = await readStrictJsonBody(req, MAX_BAG_BODY_BYTES);
+        if (!bodyResult.ok && bodyResult.reason === 'body_too_large') {
+          res.once('finish', () => req.destroy());
+          sendJson(res, 413, { error: 'body_too_large' }, { Connection: 'close', ...noStore });
+          return;
+        }
+        const stores = bodyResult.ok ? parseUniversalRequest(bodyResult.body) : null;
+        if (!stores) {
+          sendJson(res, 400, { error: 'bad_request' }, noStore);
+          return;
+        }
+        const buyerAddr = clientAddress(req, { env, remoteAddress: opts.remoteAddress });
+        // Its own allowance, so filling a bag never uses up the way to pay for it
+        const limit = checkBucketRateLimit(
+          universalRateBuckets,
+          buyerAddr,
+          UNIVERSAL_RATE_LIMIT_MAX,
+          BAG_RATE_LIMIT_WINDOW_MS,
+        );
+        if (!limit.allowed) {
+          sendJson(
+            res,
+            429,
+            { error: 'slow_down' },
+            { 'Retry-After': String(limit.retryAfterS), ...noStore },
+          );
+          return;
+        }
+
+        const result = await universalCheckout.createSession(stores, buyerAddr);
+        const code = result.ok ? 'ok' : result.code;
+        logExtra = `stores=${stores.length} result=${code}`;
+        logServerEvent('universal_checkout', { stores: stores.length, result: code });
+        if (result.ok) {
+          sendJson(res, 200, { continue_url: result.continue_url }, noStore);
+        } else {
+          sendJson(res, 502, { error: 'unavailable', code: result.code }, noStore);
+        }
         return;
       }
 

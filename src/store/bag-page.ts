@@ -14,6 +14,7 @@ import type { BagLineAdded, BagLineNotAdded } from './bag.ts';
 import type { ProductDetail } from './catalog.ts';
 import { STORES } from './stores.ts';
 import type { CuratedStore } from './stores.ts';
+import { checkoutVariantField } from './universal.ts';
 
 export const MAX_BAG_PIECES = 8;
 export const MAX_BAG_SIZES = 8;
@@ -436,6 +437,7 @@ export function bagToPagePayload(
             ? ext.price
             : (piece?.item.price ?? 0),
         size: entry.size !== undefined ? entry.size : fallbackSize,
+        ...checkoutVariantField(entry.variant_id),
       };
     });
 

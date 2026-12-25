@@ -34,6 +34,9 @@ export interface PageSenderOptions {
 export interface PageSenderReply extends PageActionReply {
   confirmed?: boolean;
   order_id?: string;
+  store?: string;
+  stores_left?: string[];
+  ordered_before?: boolean;
 }
 
 export interface PageSender {
@@ -196,6 +199,9 @@ function parsePageReply(raw: string): PageSenderReply {
       error?: unknown;
       confirmed?: unknown;
       order_id?: unknown;
+      store?: unknown;
+      stores_left?: unknown;
+      ordered_before?: unknown;
     };
     if (parsed && typeof parsed === 'object' && typeof parsed.ok === 'boolean') {
       const reply: PageSenderReply = { ok: parsed.ok };
@@ -207,6 +213,15 @@ function parsePageReply(raw: string): PageSenderReply {
       }
       if (typeof parsed.order_id === 'string') {
         reply.order_id = parsed.order_id;
+      }
+      if (typeof parsed.store === 'string') {
+        reply.store = parsed.store;
+      }
+      if (typeof parsed.ordered_before === 'boolean') {
+        reply.ordered_before = parsed.ordered_before;
+      }
+      if (Array.isArray(parsed.stores_left)) {
+        reply.stores_left = parsed.stores_left.filter((name) => typeof name === 'string');
       }
       return reply;
     }
